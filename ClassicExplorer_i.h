@@ -109,6 +109,25 @@ typedef struct BrowserHelperObject BrowserHelperObject;
 #endif 	/* __BrowserHelperObject_FWD_DEFINED__ */
 
 
+#ifndef __IStandardToolbar_FWD_DEFINED__
+#define __IStandardToolbar_FWD_DEFINED__
+typedef interface IStandardToolbar IStandardToolbar;
+
+#endif 	/* __IStandardToolbar_FWD_DEFINED__ */
+
+
+#ifndef __CStandardToolbar_FWD_DEFINED__
+#define __CStandardToolbar_FWD_DEFINED__
+
+#ifdef __cplusplus
+typedef class CStandardToolbar CStandardToolbar;
+#else
+typedef struct CStandardToolbar CStandardToolbar;
+#endif /* __cplusplus */
+
+#endif 	/* __CStandardToolbar_FWD_DEFINED__ */
+
+
 /* header files for imported files */
 #include "oaidl.h"
 #include "ocidl.h"
@@ -499,6 +518,130 @@ EXTERN_C const IID IID_IBrowserHelperObject;
 #endif 	/* __IBrowserHelperObject_INTERFACE_DEFINED__ */
 
 
+#ifndef __IStandardToolbar_INTERFACE_DEFINED__
+#define __IStandardToolbar_INTERFACE_DEFINED__
+
+/* interface IStandardToolbar */
+/* [unique][helpstring][nonextensible][dual][uuid][object] */ 
+
+
+EXTERN_C const IID IID_IStandardToolbar;
+
+#if defined(__cplusplus) && !defined(CINTERFACE)
+    
+    MIDL_INTERFACE("A7E4A362-5AF0-4F6F-A2DC-8DCF0B0C4424")
+    IStandardToolbar : public IDispatch
+    {
+    public:
+    };
+    
+    
+#else 	/* C style interface */
+
+    typedef struct IStandardToolbarVtbl
+    {
+        BEGIN_INTERFACE
+        
+        DECLSPEC_XFGVIRT(IUnknown, QueryInterface)
+        HRESULT ( STDMETHODCALLTYPE *QueryInterface )( 
+            IStandardToolbar * This,
+            /* [in] */ REFIID riid,
+            /* [annotation][iid_is][out] */ 
+            _COM_Outptr_  void **ppvObject);
+        
+        DECLSPEC_XFGVIRT(IUnknown, AddRef)
+        ULONG ( STDMETHODCALLTYPE *AddRef )( 
+            IStandardToolbar * This);
+        
+        DECLSPEC_XFGVIRT(IUnknown, Release)
+        ULONG ( STDMETHODCALLTYPE *Release )( 
+            IStandardToolbar * This);
+        
+        DECLSPEC_XFGVIRT(IDispatch, GetTypeInfoCount)
+        HRESULT ( STDMETHODCALLTYPE *GetTypeInfoCount )( 
+            IStandardToolbar * This,
+            /* [out] */ UINT *pctinfo);
+        
+        DECLSPEC_XFGVIRT(IDispatch, GetTypeInfo)
+        HRESULT ( STDMETHODCALLTYPE *GetTypeInfo )( 
+            IStandardToolbar * This,
+            /* [in] */ UINT iTInfo,
+            /* [in] */ LCID lcid,
+            /* [out] */ ITypeInfo **ppTInfo);
+        
+        DECLSPEC_XFGVIRT(IDispatch, GetIDsOfNames)
+        HRESULT ( STDMETHODCALLTYPE *GetIDsOfNames )( 
+            IStandardToolbar * This,
+            /* [in] */ REFIID riid,
+            /* [size_is][in] */ LPOLESTR *rgszNames,
+            /* [range][in] */ UINT cNames,
+            /* [in] */ LCID lcid,
+            /* [size_is][out] */ DISPID *rgDispId);
+        
+        DECLSPEC_XFGVIRT(IDispatch, Invoke)
+        /* [local] */ HRESULT ( STDMETHODCALLTYPE *Invoke )( 
+            IStandardToolbar * This,
+            /* [annotation][in] */ 
+            _In_  DISPID dispIdMember,
+            /* [annotation][in] */ 
+            _In_  REFIID riid,
+            /* [annotation][in] */ 
+            _In_  LCID lcid,
+            /* [annotation][in] */ 
+            _In_  WORD wFlags,
+            /* [annotation][out][in] */ 
+            _In_  DISPPARAMS *pDispParams,
+            /* [annotation][out] */ 
+            _Out_opt_  VARIANT *pVarResult,
+            /* [annotation][out] */ 
+            _Out_opt_  EXCEPINFO *pExcepInfo,
+            /* [annotation][out] */ 
+            _Out_opt_  UINT *puArgErr);
+        
+        END_INTERFACE
+    } IStandardToolbarVtbl;
+
+    interface IStandardToolbar
+    {
+        CONST_VTBL struct IStandardToolbarVtbl *lpVtbl;
+    };
+
+#ifdef COBJMACROS
+
+#define IStandardToolbar_QueryInterface(This,riid,ppvObject)	\
+    ( (This)->lpVtbl -> QueryInterface(This,riid,ppvObject) ) 
+
+#define IStandardToolbar_AddRef(This)	\
+    ( (This)->lpVtbl -> AddRef(This) ) 
+
+#define IStandardToolbar_Release(This)	\
+    ( (This)->lpVtbl -> Release(This) ) 
+
+
+#define IStandardToolbar_GetTypeInfoCount(This,pctinfo)	\
+    ( (This)->lpVtbl -> GetTypeInfoCount(This,pctinfo) ) 
+
+#define IStandardToolbar_GetTypeInfo(This,iTInfo,lcid,ppTInfo)	\
+    ( (This)->lpVtbl -> GetTypeInfo(This,iTInfo,lcid,ppTInfo) ) 
+
+#define IStandardToolbar_GetIDsOfNames(This,riid,rgszNames,cNames,lcid,rgDispId)	\
+    ( (This)->lpVtbl -> GetIDsOfNames(This,riid,rgszNames,cNames,lcid,rgDispId) ) 
+
+#define IStandardToolbar_Invoke(This,dispIdMember,riid,lcid,wFlags,pDispParams,pVarResult,pExcepInfo,puArgErr)	\
+    ( (This)->lpVtbl -> Invoke(This,dispIdMember,riid,lcid,wFlags,pDispParams,pVarResult,pExcepInfo,puArgErr) ) 
+
+
+#endif /* COBJMACROS */
+
+
+#endif 	/* C style interface */
+
+
+
+
+#endif 	/* __IStandardToolbar_INTERFACE_DEFINED__ */
+
+
 
 #ifndef __AddressBarLib_LIBRARY_DEFINED__
 #define __AddressBarLib_LIBRARY_DEFINED__
@@ -531,6 +674,14 @@ EXTERN_C const CLSID CLSID_BrowserHelperObject;
 
 class DECLSPEC_UUID("844CFA4E-7D74-4C80-B134-D214C9699F98")
 BrowserHelperObject;
+#endif
+
+EXTERN_C const CLSID CLSID_CStandardToolbar;
+
+#ifdef __cplusplus
+
+class DECLSPEC_UUID("E2A7D55E-1658-4B9E-9FCA-6ABCE8B1A2B7")
+CStandardToolbar;
 #endif
 #endif /* __AddressBarLib_LIBRARY_DEFINED__ */
 
