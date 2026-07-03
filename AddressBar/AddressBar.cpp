@@ -709,6 +709,9 @@ LRESULT CALLBACK CAddressBar::ComboboxSubclassProc(HWND hWnd, UINT uMsg, WPARAM 
 		// Declare margins:
 		constexpr int addressRightMargin = 2;
 		int goRightMargin = 0; // Assuming go button is not displayed.
+		// Measured against a real XP capture: the go button + combo right edge
+		// sit 2px further from the window edge on XP than the rebar band gives
+		// us on modern Windows, so the go margin is 4 rather than 2.
 
 		long goButtonWidth = 0;
 		long goButtonHeight = 0;
@@ -719,12 +722,13 @@ LRESULT CALLBACK CAddressBar::ComboboxSubclassProc(HWND hWnd, UINT uMsg, WPARAM 
 			goButtonHeight = rcGoButton.bottom - rcGoButton.top;
 
 			// Set the right margin of the go button to also display.
-			goRightMargin = 2;
+			goRightMargin = 4;
 		}
 
 		if (uMsg == WM_SIZE)
 		{
-			DefSubclassProc(hWnd, WM_SIZE, wParam, MAKELONG(newWidth - goButtonWidth - 2, newHeight));
+			DefSubclassProc(hWnd, WM_SIZE, wParam,
+				MAKELONG(newWidth - addressRightMargin - goButtonWidth - goRightMargin, newHeight));
 		}
 		else if (uMsg == WM_WINDOWPOSCHANGING)
 		{
