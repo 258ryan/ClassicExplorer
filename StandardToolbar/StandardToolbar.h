@@ -66,17 +66,28 @@ private:
 
 	// Toolbar control:
 	HWND                     m_hWndToolbar = nullptr;
-	HWND                     m_hWndDefView = nullptr;
 	HIMAGELIST               m_hilDefault = nullptr;
 	HIMAGELIST               m_hilHot = nullptr;
 	HIMAGELIST               m_hilDisabled = nullptr;
-	int                      m_iWin2KShiftedGlyphBase = -1;
+	// 2K skin only: copies of default/hot with cells widened by SM_CXEDGE and the
+	// glyph shifted right, registered as image list #1. Comctl32 v5 drew list-mode
+	// icons SM_CXEDGE further right than modern comctl32 does; BTNS_SHOWTEXT buttons
+	// reference these lists to restore the Win2K icon position without changing layout.
+	HIMAGELIST               m_hilListDefault = nullptr;
+	HIMAGELIST               m_hilListHot = nullptr;
 
 	// State:
 	bool                     m_bShow = false;
 	BOOL                     m_bCanGoBack = FALSE;
 	BOOL                     m_bCanGoForward = FALSE;
 	ClassicExplorerTheme     m_lastTheme = CLASSIC_EXPLORER_NONE;
+
+	// DShellFolderViewEvents sink for selection change notifications
+	// (drives Move To / Copy To enable state, like defview _EnableDisableTBButtons):
+	CComPtr<IDispatch>       m_pFolderViewSink;
+	CComPtr<IConnectionPoint> m_pFolderViewCP;
+	DWORD                    m_dwFolderViewCookie = 0;
+	CComPtr<IUnknown>        m_pAdvisedView;     // identity of the view we advised on
 
 	// Customize toolbar state:
 	int                      m_iStringPool[NUM_TOOLBAR_GLYPHS];  // pre-loaded string pool indices for all catalog buttons
@@ -88,12 +99,10 @@ private:
 	void    PreloadAllStrings();
 	void    UpdateButtonStates();
 	void    DestroyToolbarWindow();
-	void    ApplyWin2KButtonGlyphMode(DWORD dwMode);
-	void    InstallDefViewHook();
-	bool    DoesListViewHaveFocus();
-	DWORD   GetSelectionAttributes(DWORD dwMask);
 	void    ApplyTextLabelMode(DWORD dwMode);
 	void    RebuildImageLists();
+	void    RebuildListImageLists(ClassicExplorerTheme theme);
+	void    RemapListIconIndexes();
 
 	// Customize toolbar helpers:
 	void    SaveToolbarLayout();
@@ -136,6 +145,10 @@ private:
 	void    SetClassicViewMode(FOLDERVIEWMODE fvm);
 	void    GetBrowserBag();
 
+	// Selection-based button state (Move To / Copy To):
+	void    AdviseFolderViewEvents();
+	void    UnadviseFolderViewEvents();
+
 public:
 	// Accessors used by the rebar subclass proc:
 	HWND    GetToolbarHwnd() const;
@@ -143,7 +156,7 @@ public:
 	void    ShowBackForwardMenu(int idCmd, LPNMTOOLBAR pnmtb);
 	void    OnViewsDropdown(LPNMTOOLBAR pnmtb);
 	void    SyncFoldersCheckState();  // called by BagWriteHook / ToolbarSubclassProc
-	void    UpdateDefViewButtonStates();
+	void    UpdateMoveCopyButtonState();  // called by the DShellFolderViewEvents sink
 	bool    EnsureBrowserBag();       // lazy-init bag + hook; returns true if bag was just acquired
 
 	// TB_CUSTOMIZE notification handlers (called from rebar subclass proc):
@@ -151,7 +164,6 @@ public:
 	void    OnEndCustomize();
 	LRESULT OnGetButtonInfo(LPNMTOOLBAR ptbn);
 	LRESULT OnReset();
-	LRESULT OnToolbarCustomDraw(NMTBCUSTOMDRAW* pnmcd);
 
 	// Settings reload (called when user changes settings via Customize dialog):
 	void    ReloadSettings();
@@ -176,7 +188,7 @@ public:
 	DECLARE_PROTECT_FINAL_CONSTRUCT()
 
 	HRESULT FinalConstruct() { return S_OK; }
-	void FinalRelease() {}
+	void FinalRelease() { UnadviseFolderViewEvents(); }
 
 	// IDeskBand:
 	STDMETHOD(GetBandInfo)(DWORD dwBandId, DWORD dwViewMode, DESKBANDINFO* pDbi);

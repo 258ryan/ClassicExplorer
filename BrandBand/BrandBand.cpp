@@ -605,9 +605,11 @@ STDMETHODIMP CBrandBand::SetSite(IUnknown *pUnkSite)
 //
 STDMETHODIMP CBrandBand::OnNavigateComplete(IDispatch *pDisp, VARIANT *url)
 {
-	//MessageBox(L"fuck you");
-	CEUtil::FixExplorerSizes(this->m_hWnd);
-	//::SendMessageW(m_parentRebar, WM_SIZE, 0, 1);
+	// Only run the size fix when the rebar is actually mispositioned.
+	// The unconditional FixExplorerSizes resized the whole ShellTabWindowClass
+	// twice and invalidated the entire Explorer window on every navigation,
+	// which is a full-window flicker on systems where DWM doesn't mask it.
+	CEUtil::FixExplorerSizesIfNecessary(this->m_hWnd);
 
 	return S_OK;
 }

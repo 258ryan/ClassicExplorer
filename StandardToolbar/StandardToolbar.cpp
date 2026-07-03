@@ -39,7 +39,7 @@
 #define OLECMDID_NAVIGATEFORWARD 64
 #endif
 
-// Undocumented toolbar message used by Win2K/XP browseui to tighten split-button spacing.
+// Undocumented toolbar message used by the XP Explorer toolbar to tighten split-button padding.
 #ifndef TB_SETDROPDOWNGAP
 #define TB_SETDROPDOWNGAP (WM_USER + 100)
 #endif
@@ -52,10 +52,6 @@
 #ifndef COMCTL32_VERSION
 #define COMCTL32_VERSION 6
 #endif
-#define XP_COMCTL32_VERSION 6
-#ifndef LVN_ODSTATECHANGED
-#define LVN_ODSTATECHANGED (LVN_FIRST - 15)
-#endif
 
 // XP browseui overrides the toolbar control's default separator width of 8.
 #define XP_CX_SEPARATOR 6
@@ -63,28 +59,6 @@
 #define XP_MAX_TB_WIDTH_HIRES 60
 #define XP_TB_WIDTH_EXTRA 4
 #define XP_WIDTH_FACTOR 4
-
-// Windows 2000 browseui keeps its own toolbar layout constants.
-// Keep these separate from XP even where the numeric values happen to match.
-#define WIN2K_COMCTL32_VERSION 5
-#define WIN2K_CX_SEPARATOR 6
-#define WIN2K_MAX_TB_COMPRESSED_WIDTH 42
-#define WIN2K_MAX_TB_WIDTH_LORES 38
-#define WIN2K_MAX_TB_WIDTH_HIRES 60
-#define WIN2K_TB_WIDTH_EXTRA 4
-#define WIN2K_WIDTH_FACTOR 4
-#define WIN2K_COMCTL5_XPAD 7
-#define WIN2K_COMCTL5_YPAD 6
-
-#ifndef ILD_ROP
-#define ILD_ROP 0x0040
-#endif
-#ifndef ILD_MASK
-#define ILD_MASK 0x0010
-#endif
-#ifndef ILD_IMAGE
-#define ILD_IMAGE 0x0020
-#endif
 
 // ================================================================================================
 // Travel Log interfaces (from IE Platform SDK tlogstg.h)
@@ -150,8 +124,7 @@ static const GUID SID_PerBrowserPropertyBag =
 static const WCHAR g_NavPaneVisible[] = L"PageSpaceControlSizer_Visible";
 
 // Private message posted to the toolbar when the property bag Write hook fires.
-#define WM_BAGWRITE_NOTIFY     (WM_APP + 1)
-#define WM_DEFVIEWSTATE_NOTIFY (WM_APP + 2)
+#define WM_BAGWRITE_NOTIFY  (WM_APP + 1)
 
 // ================================================================================================
 // IPropertyBag::Write vtable hook (same technique as Open-Shell ExplorerBand)
@@ -246,103 +219,17 @@ static UINT GetCustomizeToolbarMsg()
 	return g_uMsgCustomizeToolbar;
 }
 
-static bool IsWindowClass(HWND hwnd, LPCWSTR pszClass)
-{
-	WCHAR szClass[64] = {};
-	return hwnd && GetClassNameW(hwnd, szClass, ARRAYSIZE(szClass)) && lstrcmpiW(szClass, pszClass) == 0;
-}
-
-struct FIND_DESCENDANT_DATA
-{
-	LPCWSTR pszClass;
-	HWND hwndFound;
-};
-
-static BOOL CALLBACK FindDescendantWindowProc(HWND hwnd, LPARAM lParam)
-{
-	FIND_DESCENDANT_DATA* pData = reinterpret_cast<FIND_DESCENDANT_DATA*>(lParam);
-	if (IsWindowClass(hwnd, pData->pszClass))
-	{
-		pData->hwndFound = hwnd;
-		return FALSE;
-	}
-	EnumChildWindows(hwnd, FindDescendantWindowProc, lParam);
-	return pData->hwndFound == nullptr;
-}
-
-static HWND FindDescendantWindow(HWND hwndRoot, LPCWSTR pszClass)
-{
-	FIND_DESCENDANT_DATA data = { pszClass, nullptr };
-	if (IsWindowClass(hwndRoot, pszClass))
-		return hwndRoot;
-	if (hwndRoot)
-		EnumChildWindows(hwndRoot, FindDescendantWindowProc, reinterpret_cast<LPARAM>(&data));
-	return data.hwndFound;
-}
-
-typedef DWORD (WINAPI *PFNSHSETWINDOWBITS)(HWND hwnd, int nIndex, DWORD dwMask, DWORD dwFlags);
-
-static DWORD CallSHSetWindowBits(HWND hwnd, int nIndex, DWORD dwMask, DWORD dwBits)
-{
-	static PFNSHSETWINDOWBITS s_pfnSHSetWindowBits = nullptr;
-	static bool s_fResolved = false;
-
-	if (!s_fResolved)
-	{
-		s_fResolved = true;
-		HMODULE hShlwapi = GetModuleHandleW(L"shlwapi.dll");
-		if (!hShlwapi)
-			hShlwapi = LoadLibraryW(L"shlwapi.dll");
-		if (hShlwapi)
-		{
-			s_pfnSHSetWindowBits = reinterpret_cast<PFNSHSETWINDOWBITS>(
-				GetProcAddress(hShlwapi, "SHSetWindowBits"));
-		}
-	}
-
-	if (s_pfnSHSetWindowBits)
-		return s_pfnSHSetWindowBits(hwnd, nIndex, dwMask, dwBits);
-
-	DWORD dwStyle = static_cast<DWORD>(GetWindowLong(hwnd, nIndex));
-	DWORD dwNewStyle = (dwStyle & ~dwMask) | (dwBits & dwMask);
-	if (dwNewStyle != dwStyle)
-	{
-		SetWindowLong(hwnd, nIndex, static_cast<LONG>(dwNewStyle));
-		SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-			SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-	}
-	return dwStyle;
-}
-
-static void ApplyWin2KToolsStyle(HWND hwndToolbar, DWORD dwTextMode)
-{
-	if (!hwndToolbar)
-		return;
-
-	// Win2K browseui does this unconditionally in _UpdateToolsStyle: first
-	// toggle TBSTYLE_LIST with SHSetWindowBits, then toggle MIXEDBUTTONS.
-	BOOL fList = (dwTextMode == CE_TEXTMODE_SELECTIVE);
-	CallSHSetWindowBits(hwndToolbar, GWL_STYLE, TBSTYLE_LIST, fList ? TBSTYLE_LIST : 0);
-	SendMessage(hwndToolbar, TB_SETEXTENDEDSTYLE,
-		TBSTYLE_EX_MIXEDBUTTONS, fList ? TBSTYLE_EX_MIXEDBUTTONS : 0);
-}
-
 static void ApplyToolbarBaseExtendedStyle(HWND hwndToolbar, ClassicExplorerTheme theme)
 {
 	if (!hwndToolbar)
 		return;
 
-	if (theme == CLASSIC_EXPLORER_2K)
-	{
-		SendMessage(hwndToolbar, TB_SETEXTENDEDSTYLE, 0,
-			TBSTYLE_EX_DRAWDDARROWS | TBSTYLE_EX_HIDECLIPPEDBUTTONS);
-		return;
-	}
-
+	// Win2K itbar.cpp _InitToolbar: TBSTYLE_EX_DRAWDDARROWS | TBSTYLE_EX_HIDECLIPPEDBUTTONS.
+	// XP adds TBSTYLE_EX_DOUBLEBUFFER (gated on OS_WHISTLERORGREATER in XP itbar.cpp).
 	DWORD dwMask = TBSTYLE_EX_DRAWDDARROWS | TBSTYLE_EX_HIDECLIPPEDBUTTONS | TBSTYLE_EX_DOUBLEBUFFER;
-	DWORD dwStyle = TBSTYLE_EX_DRAWDDARROWS;
+	DWORD dwStyle = TBSTYLE_EX_DRAWDDARROWS | TBSTYLE_EX_HIDECLIPPEDBUTTONS;
 	if (theme == CLASSIC_EXPLORER_XP)
-		dwStyle |= TBSTYLE_EX_HIDECLIPPEDBUTTONS | TBSTYLE_EX_DOUBLEBUFFER;
+		dwStyle |= TBSTYLE_EX_DOUBLEBUFFER;
 	SendMessage(hwndToolbar, TB_SETEXTENDEDSTYLE, dwMask, dwStyle);
 }
 
@@ -351,61 +238,44 @@ static void ApplyDropDownGap(HWND hwndToolbar, ClassicExplorerTheme theme)
 	if (!hwndToolbar)
 		return;
 
-	int cxGap = (theme == CLASSIC_EXPLORER_XP || theme == CLASSIC_EXPLORER_2K)
-		? GetSystemMetrics(SM_CXEDGE) / 2
-		: GetSystemMetrics(SM_CXEDGE) * 2;
-	SendMessage(hwndToolbar, TB_SETDROPDOWNGAP, cxGap, 0);
+	// Both Win2K and XP itbar.cpp _InitToolbar send the identical undocumented call:
+	//   SendMessage(_btb._hwnd, TB_SETDROPDOWNGAP, GetSystemMetrics(SM_CXEDGE) / 2, 0);
+	// (comctl32's default gap is SM_CXEDGE * 2, which is 3px too wide.)
+	SendMessage(hwndToolbar, TB_SETDROPDOWNGAP, GetSystemMetrics(SM_CXEDGE) / 2, 0);
 }
+
+// Win2K itbar was built against comctl32 v5 (COMCTL32_VERSION = 5 in win2k commctrl.w).
+#define WIN2K_COMCTL32_VERSION 5
 
 static void ApplyComctlVersion(HWND hwndToolbar, ClassicExplorerTheme theme)
 {
-	if (!hwndToolbar)
-		return;
-
-	if (theme == CLASSIC_EXPLORER_2K)
-		SendMessage(hwndToolbar, CCM_SETVERSION, WIN2K_COMCTL32_VERSION, 0);
-	else if (theme == CLASSIC_EXPLORER_XP)
-		SendMessage(hwndToolbar, CCM_SETVERSION, XP_COMCTL32_VERSION, 0);
+	if (hwndToolbar)
+		SendMessage(hwndToolbar, CCM_SETVERSION,
+			(theme == CLASSIC_EXPLORER_2K) ? WIN2K_COMCTL32_VERSION : COMCTL32_VERSION, 0);
 }
 
 static int GetSeparatorWidth(ClassicExplorerTheme theme)
 {
-	if (theme == CLASSIC_EXPLORER_2K)
-		return WIN2K_CX_SEPARATOR;
-	return (theme == CLASSIC_EXPLORER_XP) ? XP_CX_SEPARATOR : 0;
+	// Win2K and XP itbar.cpp both use CX_SEPARATOR = 6 ("we override toolbar
+	// control's default separator width of 8").
+	return XP_CX_SEPARATOR;
 }
 
 static int GetXpMaxButtonWidth()
 {
+	// Win2K _InitForScreenSize uses the same constants: 38/60 + "4" * WIDTH_FACTOR(4).
 	int cx = (GetSystemMetrics(SM_CXSCREEN) < 650) ? XP_MAX_TB_WIDTH_LORES : XP_MAX_TB_WIDTH_HIRES;
 	return cx + XP_TB_WIDTH_EXTRA * XP_WIDTH_FACTOR;
 }
 
-static void RecalcXpButtonWidths(HWND hwndToolbar, ClassicExplorerTheme theme)
+static void RecalcButtonWidths(HWND hwndToolbar, ClassicExplorerTheme theme)
 {
-	if (hwndToolbar && theme == CLASSIC_EXPLORER_XP)
+	// TOOLSBANDCLASS::_RecalcButtonWidths (identical in Win2K and XP itbar.cpp):
+	// shrink to 10 first so buttons re-measure, then set the real max width.
+	if (hwndToolbar)
 	{
 		SendMessage(hwndToolbar, TB_SETBUTTONWIDTH, 0, MAKELONG(0, 10));
 		SendMessage(hwndToolbar, TB_SETBUTTONWIDTH, 0, MAKELONG(0, GetXpMaxButtonWidth()));
-	}
-}
-
-static int GetWin2KMaxButtonWidth(BOOL fCompressed)
-{
-	if (fCompressed)
-		return WIN2K_MAX_TB_COMPRESSED_WIDTH;
-
-	int cx = (GetSystemMetrics(SM_CXSCREEN) < 650) ? WIN2K_MAX_TB_WIDTH_LORES : WIN2K_MAX_TB_WIDTH_HIRES;
-	return cx + WIN2K_TB_WIDTH_EXTRA * WIN2K_WIDTH_FACTOR;
-}
-
-static void RecalcWin2KButtonWidths(HWND hwndToolbar, ClassicExplorerTheme theme, DWORD dwTextMode)
-{
-	if (hwndToolbar && theme == CLASSIC_EXPLORER_2K)
-	{
-		BOOL fCompressed = (dwTextMode == CE_TEXTMODE_NOTEXT);
-		SendMessage(hwndToolbar, TB_SETBUTTONWIDTH, 0, MAKELONG(0, 10));
-		SendMessage(hwndToolbar, TB_SETBUTTONWIDTH, 0, MAKELONG(0, GetWin2KMaxButtonWidth(fCompressed)));
 	}
 }
 
@@ -607,10 +477,6 @@ static LRESULT CALLBACK ToolbarSubclassProc(
 		pThis->SyncFoldersCheckState();
 		return 0;
 
-	case WM_DEFVIEWSTATE_NOTIFY:
-		pThis->UpdateDefViewButtonStates();
-		return 0;
-
 	case WM_NCDESTROY:
 		g_hWndToolbarForHook = nullptr;
 		RemoveWindowSubclass(hWnd, ToolbarSubclassProc, uIdSubclass);
@@ -620,50 +486,68 @@ static LRESULT CALLBACK ToolbarSubclassProc(
 	return DefSubclassProc(hWnd, uMsg, wParam, lParam);
 }
 
-static void PostDefViewStateRefresh(CStandardToolbar* pThis)
+// ================================================================================================
+// DShellFolderViewEvents sink
+//
+// DefView's automation object (IShellView::GetItemObject(SVGIO_BACKGROUND)) fires
+// SelectionChanged through this dispinterface. Win2K defview reacts to listview
+// selection changes with _EnableDisableTBButtons (shell32 defview.cpp), which
+// enables Move To / Copy To from the selection's SFGAO attributes. We mirror that
+// by re-advising on every new shell view and recomputing the state on each event.
+//
+
+// DIID_DShellFolderViewEvents (shldisp.idl)
+static const GUID DIID_DShellFolderViewEvents_Local =
+	{ 0x62112aa2, 0xebe4, 0x11cf, { 0xa5, 0xfb, 0x00, 0x20, 0xaf, 0xe7, 0x29, 0x2d } };
+
+// DISPID_SELECTIONCHANGED from shdispid.h
+#define DISPID_SFVE_SELECTIONCHANGED 200
+
+class CFolderViewEventSink : public IDispatch
 {
-	if (pThis && pThis->GetToolbarHwnd() && IsWindow(pThis->GetToolbarHwnd()))
-		PostMessage(pThis->GetToolbarHwnd(), WM_DEFVIEWSTATE_NOTIFY, 0, 0);
-}
+public:
+	CFolderViewEventSink(CStandardToolbar* pOwner) : m_pOwner(pOwner) {}
 
-static LRESULT CALLBACK DefViewSubclassProc(
-	HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
-	UINT_PTR uIdSubclass, DWORD_PTR dwRefData)
-{
-	CStandardToolbar* pThis = reinterpret_cast<CStandardToolbar*>(dwRefData);
+	void Detach() { m_pOwner = nullptr; }
 
-	switch (uMsg)
+	// IUnknown
+	STDMETHODIMP QueryInterface(REFIID riid, void** ppv)
 	{
-	case WM_SETFOCUS:
-	case WM_KILLFOCUS:
-		PostDefViewStateRefresh(pThis);
-		break;
-
-	case WM_NOTIFY:
-	{
-		NMHDR* pnm = reinterpret_cast<NMHDR*>(lParam);
-		if (pnm && IsWindowClass(pnm->hwndFrom, L"SysListView32"))
+		if (!ppv) return E_POINTER;
+		if (riid == IID_IUnknown || riid == IID_IDispatch ||
+			riid == DIID_DShellFolderViewEvents_Local)
 		{
-			switch (pnm->code)
-			{
-			case LVN_ITEMCHANGED:
-			case LVN_ODSTATECHANGED:
-			case NM_SETFOCUS:
-			case NM_KILLFOCUS:
-				PostDefViewStateRefresh(pThis);
-				break;
-			}
+			*ppv = static_cast<IDispatch*>(this);
+			AddRef();
+			return S_OK;
 		}
-		break;
+		*ppv = nullptr;
+		return E_NOINTERFACE;
+	}
+	STDMETHODIMP_(ULONG) AddRef() { return InterlockedIncrement(&m_cRef); }
+	STDMETHODIMP_(ULONG) Release()
+	{
+		ULONG c = InterlockedDecrement(&m_cRef);
+		if (c == 0) delete this;
+		return c;
 	}
 
-	case WM_NCDESTROY:
-		RemoveWindowSubclass(hWnd, DefViewSubclassProc, uIdSubclass);
-		break;
+	// IDispatch
+	STDMETHODIMP GetTypeInfoCount(UINT* pctinfo) { if (pctinfo) *pctinfo = 0; return S_OK; }
+	STDMETHODIMP GetTypeInfo(UINT, LCID, ITypeInfo**) { return E_NOTIMPL; }
+	STDMETHODIMP GetIDsOfNames(REFIID, LPOLESTR*, UINT, LCID, DISPID*) { return E_NOTIMPL; }
+	STDMETHODIMP Invoke(DISPID dispIdMember, REFIID, LCID, WORD, DISPPARAMS*,
+		VARIANT*, EXCEPINFO*, UINT*)
+	{
+		if (dispIdMember == DISPID_SFVE_SELECTIONCHANGED && m_pOwner)
+			m_pOwner->UpdateMoveCopyButtonState();
+		return S_OK;
 	}
 
-	return DefSubclassProc(hWnd, uMsg, wParam, lParam);
-}
+private:
+	LONG m_cRef = 1;
+	CStandardToolbar* m_pOwner;
+};
 
 // ================================================================================================
 // IDeskBand2 implementation
@@ -863,6 +747,7 @@ STDMETHODIMP CStandardToolbar::SetSite(IUnknown* pUnkSite)
 		if (m_pWebBrowser && m_dwEventCookie != 0xFEFEFEFE)
 			DispEventUnadvise(m_pWebBrowser, &DIID_DWebBrowserEvents2);
 
+		UnadviseFolderViewEvents();
 		DestroyToolbarWindow();
 
 		g_hWndToolbarForHook = nullptr;
@@ -984,232 +869,6 @@ static HIMAGELIST _CreateImageListFromResource(HINSTANCE hInst, UINT idBitmap, i
 
 	DeleteObject(hbm);
 	return himl;
-}
-
-static HIMAGELIST _LoadWin2KImageListFromResource(HINSTANCE hInst, UINT idBitmap, int cx, COLORREF crMask)
-{
-	return ImageList_LoadImageW(hInst, MAKEINTRESOURCEW(idBitmap), cx, 0, crMask,
-		IMAGE_BITMAP, LR_CREATEDIBSECTION);
-}
-
-static HIMAGELIST _CreateToolbarImageListFromResource(HINSTANCE hInst, UINT idBitmap, int cx, COLORREF crMask, ClassicExplorerTheme theme)
-{
-	if (theme == CLASSIC_EXPLORER_2K)
-		return _LoadWin2KImageListFromResource(hInst, idBitmap, cx, crMask);
-	return _CreateImageListFromResource(hInst, idBitmap, cx, crMask);
-}
-
-static bool _AppendShiftedImageListCopies(HIMAGELIST himl, int dxShift, COLORREF crMask)
-{
-	if (!himl || dxShift <= 0)
-		return false;
-
-	int cImages = ImageList_GetImageCount(himl);
-	int cx = 0, cy = 0;
-	if (cImages <= 0 || !ImageList_GetIconSize(himl, &cx, &cy) || cx <= 0 || cy <= 0)
-		return false;
-
-	HDC hdcScreen = GetDC(nullptr);
-	if (!hdcScreen)
-		return false;
-
-	HDC hdcSrc = CreateCompatibleDC(hdcScreen);
-	HDC hdcDst = CreateCompatibleDC(hdcScreen);
-	HDC hdcMaskSrc = CreateCompatibleDC(hdcScreen);
-	HDC hdcMaskDst = CreateCompatibleDC(hdcScreen);
-
-	if (!hdcSrc || !hdcDst || !hdcMaskSrc || !hdcMaskDst)
-	{
-		if (hdcSrc) DeleteDC(hdcSrc);
-		if (hdcDst) DeleteDC(hdcDst);
-		if (hdcMaskSrc) DeleteDC(hdcMaskSrc);
-		if (hdcMaskDst) DeleteDC(hdcMaskDst);
-		ReleaseDC(nullptr, hdcScreen);
-		return false;
-	}
-
-	bool fOk = true;
-
-	for (int i = 0; i < cImages; i++)
-	{
-		IMAGEINFO ii = {};
-		if (!ImageList_GetImageInfo(himl, i, &ii) || !ii.hbmImage || !ii.hbmMask)
-		{
-			fOk = false;
-			break;
-		}
-
-		HBITMAP hbmColor = CreateCompatibleBitmap(hdcScreen, cx, cy);
-		HBITMAP hbmMask = CreateBitmap(cx, cy, 1, 1, nullptr);
-		if (!hbmColor || !hbmMask)
-		{
-			if (hbmColor) DeleteObject(hbmColor);
-			if (hbmMask) DeleteObject(hbmMask);
-			fOk = false;
-			break;
-		}
-
-		HGDIOBJ hOldSrc = SelectObject(hdcSrc, ii.hbmImage);
-		HGDIOBJ hOldDst = SelectObject(hdcDst, hbmColor);
-		HGDIOBJ hOldMaskSrc = SelectObject(hdcMaskSrc, ii.hbmMask);
-		HGDIOBJ hOldMaskDst = SelectObject(hdcMaskDst, hbmMask);
-
-		RECT rcCell = { 0, 0, cx, cy };
-		HBRUSH hbrColorKey = CreateSolidBrush(crMask);
-		FillRect(hdcDst, &rcCell, hbrColorKey ? hbrColorKey : (HBRUSH)GetStockObject(BLACK_BRUSH));
-		if (hbrColorKey)
-			DeleteObject(hbrColorKey);
-
-		// HACK: This is hacky on purpose.  The real Win2K comctl32 v5 moves the
-		// draw origin for TBSTYLE_LIST buttons that actually show text.  We cannot
-		// swap Explorer's comctl32 at runtime, so the shifted duplicate preserves
-		// the image-list mask exactly instead of redrawing through the magenta key.
-		// That keeps transparency identical to the original toolbar glyphs.
-		PatBlt(hdcMaskDst, 0, 0, cx, cy, WHITENESS); // transparent everywhere by default
-		int cxCopy = cx - dxShift;
-		if (cxCopy <= 0 ||
-			!BitBlt(hdcDst, dxShift, 0, cxCopy, cy,
-				hdcSrc, ii.rcImage.left, ii.rcImage.top, SRCCOPY) ||
-			!BitBlt(hdcMaskDst, dxShift, 0, cxCopy, cy,
-				hdcMaskSrc, ii.rcImage.left, ii.rcImage.top, SRCCOPY))
-		{
-			fOk = false;
-		}
-
-		SelectObject(hdcSrc, hOldSrc);
-		SelectObject(hdcDst, hOldDst);
-		SelectObject(hdcMaskSrc, hOldMaskSrc);
-		SelectObject(hdcMaskDst, hOldMaskDst);
-
-		if (fOk && ImageList_Add(himl, hbmColor, hbmMask) < 0)
-			fOk = false;
-
-		DeleteObject(hbmColor);
-		DeleteObject(hbmMask);
-
-		if (!fOk)
-			break;
-	}
-
-	DeleteDC(hdcMaskDst);
-	DeleteDC(hdcMaskSrc);
-	DeleteDC(hdcDst);
-	DeleteDC(hdcSrc);
-	ReleaseDC(nullptr, hdcScreen);
-	return fOk;
-}
-
-
-static bool _DrawWin2KDisabledSelectiveTextGlyph(HDC hdc, HIMAGELIST himl, int iImage,
-	const RECT& rcButton, int xCenterOffset, int yOffset, int dxFace, int dyFace)
-{
-	if (!hdc || !himl || iImage < 0 || dxFace <= 0 || dyFace <= 0)
-		return false;
-
-	HDC hdcMono = CreateCompatibleDC(hdc);
-	if (!hdcMono)
-		return false;
-
-	HBITMAP hbmMono = CreateBitmap(dxFace, dyFace, 1, 1, nullptr);
-	if (!hbmMono)
-	{
-		DeleteDC(hdcMono);
-		return false;
-	}
-
-	HGDIOBJ hbmOld = SelectObject(hdcMono, hbmMono);
-	SetTextColor(hdcMono, RGB(0, 0, 0));
-	SetBkColor(hdcMono, RGB(255, 255, 255));
-	PatBlt(hdcMono, 0, 0, dxFace, dyFace, WHITENESS);
-
-	// HACK: This is hacky.  The shifted duplicate glyphs are only a modern-host
-	// workaround for Win2K selective text positioning.  Disabled Win2K toolbar
-	// glyphs are not drawn from a disabled image list; comctl32 v5 builds a
-	// monochrome mask from the normal glyph and blits highlight/shadow colors
-	// through PSDPxax.  Recreate that only for the shifted icon+text buttons so
-	// Back grays out instead of disappearing, while icon-only buttons keep the
-	// toolbar's native disabled rendering path.
-	IMAGELISTDRAWPARAMS imldp = { sizeof(imldp) };
-	imldp.himl = himl;
-	imldp.i = iImage;
-	imldp.hdcDst = hdcMono;
-	imldp.x = xCenterOffset;
-	imldp.y = yOffset;
-	imldp.cx = 0;
-	imldp.cy = 0;
-	imldp.xBitmap = 0;
-	imldp.yBitmap = 0;
-	imldp.rgbBk = GetSysColor(COLOR_BTNFACE);
-	imldp.rgbFg = CLR_DEFAULT;
-	imldp.fStyle = ILD_ROP | ILD_MASK;
-	imldp.dwRop = SRCCOPY;
-	BOOL fMaskOk = ImageList_DrawIndirect(&imldp);
-
-	imldp.rgbBk = GetSysColor(COLOR_3DHILIGHT);
-	imldp.fStyle = ILD_ROP | ILD_IMAGE;
-	imldp.dwRop = SRCPAINT;
-	BOOL fImageOk = fMaskOk && ImageList_DrawIndirect(&imldp);
-
-	bool fOk = false;
-	if (fImageOk)
-	{
-		const DWORD WIN2K_PSDPXAX = 0x00B8074A;
-		int xFace = rcButton.left + GetSystemMetrics(SM_CXEDGE);
-		int yFace = rcButton.top + GetSystemMetrics(SM_CYEDGE);
-
-		COLORREF oldText = SetTextColor(hdc, RGB(0, 0, 0));
-		COLORREF oldBk = SetBkColor(hdc, RGB(255, 255, 255));
-
-		HGDIOBJ hbrOld = SelectObject(hdc, GetSysColorBrush(COLOR_3DHILIGHT));
-		if (hbrOld)
-		{
-			BitBlt(hdc, xFace + 1, yFace + 1, dxFace, dyFace, hdcMono, 0, 0, WIN2K_PSDPXAX);
-			SelectObject(hdc, hbrOld);
-		}
-
-		hbrOld = SelectObject(hdc, GetSysColorBrush(COLOR_3DSHADOW));
-		if (hbrOld)
-		{
-			fOk = BitBlt(hdc, xFace, yFace, dxFace, dyFace, hdcMono, 0, 0, WIN2K_PSDPXAX) != FALSE;
-			SelectObject(hdc, hbrOld);
-		}
-
-		SetTextColor(hdc, oldText);
-		SetBkColor(hdc, oldBk);
-	}
-
-	SelectObject(hdcMono, hbmOld);
-	DeleteObject(hbmMono);
-	DeleteDC(hdcMono);
-	return fOk;
-}
-
-static int _PrepareWin2KSelectiveTextImageLists(HIMAGELIST himlDef, HIMAGELIST himlHot, HIMAGELIST himlDis, COLORREF crMask)
-{
-	if (!himlDef || !himlHot)
-		return -1;
-
-	int cDef = ImageList_GetImageCount(himlDef);
-	int cHot = ImageList_GetImageCount(himlHot);
-	if (cDef <= 0 || cDef != cHot)
-		return -1;
-
-	// Win2K comctl32 v5 moves the paint origin inside the button edge before
-	// applying xPad/2 for TBSTYLE_LIST buttons that actually show text.  Modern
-	// hosts already size/place the text correctly, so compensate only the glyph
-	// used by those selective-text buttons.  Show-text-below-icons mode is not
-	// TBSTYLE_LIST and must keep the original glyphs.
-	int dxShift = GetSystemMetrics(SM_CXEDGE);
-	if (!_AppendShiftedImageListCopies(himlDef, dxShift, crMask) ||
-		!_AppendShiftedImageListCopies(himlHot, dxShift, crMask))
-	{
-		return -1;
-	}
-
-	if (himlDis && ImageList_GetImageCount(himlDis) == cDef)
-		_AppendShiftedImageListCopies(himlDis, dxShift, crMask);
-
-	return cDef;
 }
 
 // ================================================================================================
@@ -1398,6 +1057,32 @@ static void _AppendSystemBitmapIcons(HIMAGELIST himlDef, HIMAGELIST himlHot, HIM
 	if (himlDis) _AppendShell32Icons(himlDis, idDef, cx, crMask, c_shell32GlyphIndices, c_nShell32Glyphs);
 }
 
+// ================================================================================================
+// Win2K list-mode icon position fix.
+//
+// Win2K's comctl32 v5 draws the icon of a TBSTYLE_LIST button that shows text at
+//   button.left + SM_CXEDGE + xPad/2      (toolbar.c DrawButton: "x += g_cxEdge")
+// while modern comctl32 draws it at button.left + cxPad/2 — SM_CXEDGE (2px) further
+// left. No global knob fixes this: TB_SETPADDING widens text buttons and
+// TB_SETLISTGAP shrinks every icon button. Instead we register a second image list
+// (index 1) whose cells are SM_CXEDGE wider with the glyph shifted right, and point
+// BTNS_SHOWTEXT buttons at it via MAKELONG(glyph, 1). Layout metrics (button width,
+// text position) still come from image list #0's 16px cells, so only the drawn glyph
+// moves. Verified pixel-exact against a real Windows 2000 capture.
+//
+
+// Map a glyph index to the padded image list for buttons that draw an icon next to
+// text in list mode on the 2K skin; otherwise use image list #0 unchanged.
+static int _MapListGlyph(int iGlyph, BYTE fsStyle, ClassicExplorerTheme theme, DWORD dwTextMode)
+{
+	if (theme == CLASSIC_EXPLORER_2K && dwTextMode == CE_TEXTMODE_SELECTIVE &&
+		(fsStyle & BTNS_SHOWTEXT) && !(fsStyle & BTNS_SEP))
+	{
+		return MAKELONG(iGlyph, 1);
+	}
+	return iGlyph;
+}
+
 HRESULT CStandardToolbar::CreateToolbarWindow(HWND hWndParent)
 {
 	// Read current settings (icon size, text mode, theme)
@@ -1411,19 +1096,16 @@ HRESULT CStandardToolbar::CreateToolbarWindow(HWND hWndParent)
 	// - "No text labels" (mode 2): TBSTYLE_LIST doesn't matter, but keep it off
 	DWORD dwTbStyle = WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS |
 		TBSTYLE_FLAT | TBSTYLE_TOOLTIPS |
-		CCS_NODIVIDER | CCS_NOPARENTALIGN | CCS_NORESIZE;
+		CCS_NODIVIDER | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_ADJUSTABLE;
 
-	if (settings.theme != CLASSIC_EXPLORER_2K)
-		dwTbStyle |= CCS_ADJUSTABLE;
-
+	// Win2K itbar creates the toolbar without TBSTYLE_LIST and toggles it in
+	// _UpdateToolsStyle after CCM_SETVERSION; only the XP path sets it up front.
 	if (dwTextMode == CE_TEXTMODE_SELECTIVE && settings.theme != CLASSIC_EXPLORER_2K)
 		dwTbStyle |= TBSTYLE_LIST;
 
-	DWORD dwTbExStyle = (settings.theme == CLASSIC_EXPLORER_2K) ? WS_EX_TOOLWINDOW : 0;
-
 	// Create the toolbar control
 	m_hWndToolbar = CreateWindowEx(
-		dwTbExStyle,
+		0,
 		TOOLBARCLASSNAME,
 		nullptr,
 		dwTbStyle,
@@ -1441,24 +1123,22 @@ HRESULT CStandardToolbar::CreateToolbarWindow(HWND hWndParent)
 
 	ApplyToolbarBaseExtendedStyle(m_hWndToolbar, settings.theme);
 
-	// Text rows: Win2K always sets the max rows during toolbar init; XP keeps
-	// the existing selective-text behavior where MIXEDBUTTONS handles it.
-	if (settings.theme == CLASSIC_EXPLORER_2K)
-		SendMessage(m_hWndToolbar, TB_SETMAXTEXTROWS,
-			dwTextMode == CE_TEXTMODE_NOTEXT ? 0 : 1, 0);
-	else if (dwTextMode == CE_TEXTMODE_SHOWTEXT)
+	// Text rows: "Show text labels" = 1 row, "No text labels" = 0 rows,
+	// "Selective text" = doesn't matter (MIXEDBUTTONS handles it)
+	if (dwTextMode == CE_TEXTMODE_SHOWTEXT)
 		SendMessage(m_hWndToolbar, TB_SETMAXTEXTROWS, 1, 0);
 	else if (dwTextMode == CE_TEXTMODE_NOTEXT)
 		SendMessage(m_hWndToolbar, TB_SETMAXTEXTROWS, 0, 0);
 
 	ApplyDropDownGap(m_hWndToolbar, settings.theme);
 	ApplyComctlVersion(m_hWndToolbar, settings.theme);
-	if (settings.theme == CLASSIC_EXPLORER_2K)
+	if (dwTextMode == CE_TEXTMODE_SELECTIVE)
 	{
-		ApplyWin2KToolsStyle(m_hWndToolbar, dwTextMode);
-	}
-	else if (dwTextMode == CE_TEXTMODE_SELECTIVE)
-	{
+		// _UpdateToolsStyle equivalent: toggle TBSTYLE_LIST + TBSTYLE_EX_MIXEDBUTTONS
+		// together, after CCM_SETVERSION (Win2K creates without TBSTYLE_LIST).
+		if (settings.theme == CLASSIC_EXPLORER_2K)
+			SetWindowLong(m_hWndToolbar, GWL_STYLE,
+				GetWindowLong(m_hWndToolbar, GWL_STYLE) | TBSTYLE_LIST);
 		SendMessage(m_hWndToolbar, TB_SETEXTENDEDSTYLE,
 			TBSTYLE_EX_MIXEDBUTTONS, TBSTYLE_EX_MIXEDBUTTONS);
 	}
@@ -1473,8 +1153,8 @@ HRESULT CStandardToolbar::CreateToolbarWindow(HWND hWndParent)
 	bool fIE55 = (settings.theme == CLASSIC_EXPLORER_2K && settings.ie55Style == 1);
 	TB_SKIN_BITMAPS bmp = GetActiveBitmapIDs(settings.theme, fSmallIcons, fIE55);
 
-	m_hilDefault = _CreateToolbarImageListFromResource(hInst, bmp.idDef, bmp.cx, crMask, settings.theme);
-	m_hilHot     = _CreateToolbarImageListFromResource(hInst, bmp.idHot, bmp.cx, crMask, settings.theme);
+	m_hilDefault = _CreateImageListFromResource(hInst, bmp.idDef, bmp.cx, crMask);
+	m_hilHot     = _CreateImageListFromResource(hInst, bmp.idHot, bmp.cx, crMask);
 
 	// Create disabled image list (algorithm differs per theme)
 	m_hilDisabled = _CreateDisabledImageList(hInst, bmp.idDef, bmp.cx, crMask, settings.theme);
@@ -1482,14 +1162,13 @@ HRESULT CStandardToolbar::CreateToolbarWindow(HWND hWndParent)
 	// Append system bitmap icons for Properties, Cut, Copy, Paste, Folder Options
 	_AppendSystemBitmapIcons(m_hilDefault, m_hilHot, m_hilDisabled, bmp.cx, settings.theme, fIE55);
 
-	m_iWin2KShiftedGlyphBase = (settings.theme == CLASSIC_EXPLORER_2K)
-		? _PrepareWin2KSelectiveTextImageLists(m_hilDefault, m_hilHot, m_hilDisabled, crMask)
-		: -1;
-
 	SendMessage(m_hWndToolbar, TB_SETIMAGELIST, 0, (LPARAM)m_hilDefault);
 	SendMessage(m_hWndToolbar, TB_SETHOTIMAGELIST, 0, (LPARAM)m_hilHot);
 	if (m_hilDisabled)
 		SendMessage(m_hWndToolbar, TB_SETDISABLEDIMAGELIST, 0, (LPARAM)m_hilDisabled);
+
+	// 2K: padded copies as image list #1 for list-mode SHOWTEXT buttons
+	RebuildListImageLists(settings.theme);
 
 	// Pre-load all button strings into the toolbar's string pool
 	PreloadAllStrings();
@@ -1516,7 +1195,6 @@ void CStandardToolbar::InitToolbarButtons()
 
 	// Get the active skin's catalog and default layout
 	CEUtil::CESettings settings = CEUtil::GetCESettings();
-	DWORD dwTextMode = (settings.textLabelMode <= 2) ? settings.textLabelMode : CE_TEXTMODE_SELECTIVE;
 	int nCatalog = 0;
 	const TB_BUTTON_DEF* pCatalog = GetActiveButtonCatalog(settings.theme, &nCatalog);
 	int nDefLayout = 0;
@@ -1556,12 +1234,7 @@ void CStandardToolbar::InitToolbarButtons()
 			const TB_BUTTON_DEF& def = pCatalog[idx];
 			tbb[nButtons].iBitmap = def.iBitmap;
 			tbb[nButtons].idCommand = def.idCommand;
-			tbb[nButtons].fsState = def.bEnabled ? TBSTATE_ENABLED : 0;
-			if (settings.theme == CLASSIC_EXPLORER_2K &&
-				(def.idCommand == TBIDM_MOVETO || def.idCommand == TBIDM_COPYTO))
-			{
-				tbb[nButtons].fsState = 0;
-			}
+			tbb[nButtons].fsState = TBSTATE_ENABLED;
 			tbb[nButtons].fsStyle = def.fsStyle;
 			tbb[nButtons].dwData = 0;
 			tbb[nButtons].iString = m_iStringPool[idx];
@@ -1578,25 +1251,20 @@ void CStandardToolbar::InitToolbarButtons()
 			{
 				tbb[nButtons].fsStyle = (tbb[nButtons].fsStyle & ~BTNS_WHOLEDROPDOWN) | BTNS_DROPDOWN;
 			}
+
+			tbb[nButtons].iBitmap = _MapListGlyph(tbb[nButtons].iBitmap,
+				tbb[nButtons].fsStyle, settings.theme,
+				(settings.textLabelMode <= 2) ? settings.textLabelMode : CE_TEXTMODE_SELECTIVE);
 		}
 		nButtons++;
 	}
 
 	SendMessage(m_hWndToolbar, TB_ADDBUTTONS, nButtons, (LPARAM)tbb);
-	ApplyWin2KButtonGlyphMode(dwTextMode);
-	RecalcXpButtonWidths(m_hWndToolbar, settings.theme);
-	RecalcWin2KButtonWidths(m_hWndToolbar, settings.theme, dwTextMode);
-	UpdateDefViewButtonStates();
+	RecalcButtonWidths(m_hWndToolbar, settings.theme);
 }
 
 void CStandardToolbar::DestroyToolbarWindow()
 {
-	if (m_hWndDefView && IsWindow(m_hWndDefView))
-	{
-		RemoveWindowSubclass(m_hWndDefView, DefViewSubclassProc, 0);
-		m_hWndDefView = nullptr;
-	}
-
 	if (m_hilDefault)
 	{
 		ImageList_Destroy(m_hilDefault);
@@ -1612,7 +1280,16 @@ void CStandardToolbar::DestroyToolbarWindow()
 		ImageList_Destroy(m_hilDisabled);
 		m_hilDisabled = nullptr;
 	}
-	m_iWin2KShiftedGlyphBase = -1;
+	if (m_hilListDefault)
+	{
+		ImageList_Destroy(m_hilListDefault);
+		m_hilListDefault = nullptr;
+	}
+	if (m_hilListHot)
+	{
+		ImageList_Destroy(m_hilListHot);
+		m_hilListHot = nullptr;
+	}
 	if (m_hWndToolbar && IsWindow(m_hWndToolbar))
 	{
 		DestroyWindow(m_hWndToolbar);
@@ -1758,9 +1435,6 @@ void CStandardToolbar::OnEndCustomize()
 {
 	SaveToolbarLayout();
 	m_hwndCustomizeChild = nullptr;
-	CEUtil::CESettings settings = CEUtil::GetCESettings();
-	DWORD dwTextMode = (settings.textLabelMode <= 2) ? settings.textLabelMode : CE_TEXTMODE_SELECTIVE;
-	ApplyWin2KButtonGlyphMode(dwTextMode);
 	UpdateButtonStates();
 
 	// Notify the rebar parent to recalculate band sizes
@@ -1797,8 +1471,10 @@ LRESULT CStandardToolbar::OnGetButtonInfo(LPNMTOOLBAR ptbn)
 	if (ptbn->iItem >= 0 && ptbn->iItem < nCatalog)
 	{
 		const TB_BUTTON_DEF& def = pCatalog[ptbn->iItem];
+		CEUtil::CESettings settings = CEUtil::GetCESettings();
 
-		ptbn->tbButton.iBitmap = def.iBitmap;
+		ptbn->tbButton.iBitmap = _MapListGlyph(def.iBitmap, def.fsStyle, m_lastTheme,
+			(settings.textLabelMode <= 2) ? settings.textLabelMode : CE_TEXTMODE_SELECTIVE);
 		ptbn->tbButton.idCommand = def.idCommand;
 		ptbn->tbButton.fsState = TBSTATE_ENABLED;
 		ptbn->tbButton.fsStyle = def.fsStyle;
@@ -1869,14 +1545,10 @@ LRESULT CStandardToolbar::OnReset()
 			if (idx < 0) continue;
 
 			const TB_BUTTON_DEF& def = pCatalog[idx];
-			tbb[nDefButtons].iBitmap = def.iBitmap;
+			tbb[nDefButtons].iBitmap = _MapListGlyph(def.iBitmap, def.fsStyle,
+				m_lastTheme, skinDef.textLabelMode);
 			tbb[nDefButtons].idCommand = def.idCommand;
-			tbb[nDefButtons].fsState = def.bEnabled ? TBSTATE_ENABLED : 0;
-			if (m_lastTheme == CLASSIC_EXPLORER_2K &&
-				(def.idCommand == TBIDM_MOVETO || def.idCommand == TBIDM_COPYTO))
-			{
-				tbb[nDefButtons].fsState = 0;
-			}
+			tbb[nDefButtons].fsState = TBSTATE_ENABLED;
 			tbb[nDefButtons].fsStyle = def.fsStyle;
 			tbb[nDefButtons].iString = m_iStringPool[idx];
 		}
@@ -1884,10 +1556,7 @@ LRESULT CStandardToolbar::OnReset()
 	}
 
 	SendMessage(m_hWndToolbar, TB_ADDBUTTONS, nDefButtons, (LPARAM)tbb);
-	ApplyWin2KButtonGlyphMode(skinDef.textLabelMode);
-	RecalcXpButtonWidths(m_hWndToolbar, m_lastTheme);
-	RecalcWin2KButtonWidths(m_hWndToolbar, m_lastTheme, skinDef.textLabelMode);
-	UpdateDefViewButtonStates();
+	RecalcButtonWidths(m_hWndToolbar, m_lastTheme);
 
 	return 0;  // Let comctl32 refresh the customize dialog lists
 }
@@ -1940,7 +1609,110 @@ void CStandardToolbar::UpdateButtonStates()
 		GetBrowserBag();
 
 	SyncFoldersCheckState();
-	UpdateDefViewButtonStates();
+
+	// Move To / Copy To: subscribe to the (possibly new) view's selection
+	// events and compute the initial state for this view.
+	AdviseFolderViewEvents();
+	UpdateMoveCopyButtonState();
+}
+
+// ================================================================================================
+// Move To / Copy To enable state (port of Win2K defview _EnableDisableTBButtons)
+//
+// Win2K rule (shell32 defview.cpp c_BtnCmds/c_BtnAttr):
+//   Move To  enabled  <=>  selection attributes contain SFGAO_CANMOVE
+//   Copy To  enabled  <=>  selection attributes contain SFGAO_CANCOPY
+// No selection means no attributes, so both buttons disable.
+// (Cut/Copy were behind #ifdef ENABLEDISABLEBUTTONS and stayed always-enabled.)
+//
+
+void CStandardToolbar::AdviseFolderViewEvents()
+{
+	if (!m_pShellBrowser)
+		return;
+
+	CComPtr<IShellView> pView;
+	if (FAILED(m_pShellBrowser->QueryActiveShellView(&pView)) || !pView)
+		return;
+
+	// Only re-advise when the active view actually changed
+	CComPtr<IUnknown> pViewIdentity;
+	pView->QueryInterface(IID_IUnknown, (void**)&pViewIdentity);
+	if (pViewIdentity == m_pAdvisedView)
+		return;
+
+	UnadviseFolderViewEvents();
+
+	CComPtr<IDispatch> pFolderViewDisp;
+	if (FAILED(pView->GetItemObject(SVGIO_BACKGROUND, IID_IDispatch,
+			(void**)&pFolderViewDisp)) || !pFolderViewDisp)
+		return;
+
+	CComQIPtr<IConnectionPointContainer> pCPC = pFolderViewDisp;
+	if (!pCPC)
+		return;
+
+	CComPtr<IConnectionPoint> pCP;
+	if (FAILED(pCPC->FindConnectionPoint(DIID_DShellFolderViewEvents_Local, &pCP)))
+		return;
+
+	CFolderViewEventSink* pSink = new CFolderViewEventSink(this);
+	DWORD dwCookie = 0;
+	if (SUCCEEDED(pCP->Advise(static_cast<IDispatch*>(pSink), &dwCookie)))
+	{
+		m_pFolderViewSink.Attach(pSink);   // takes over the initial refcount
+		m_pFolderViewCP = pCP;
+		m_dwFolderViewCookie = dwCookie;
+		m_pAdvisedView = pViewIdentity;
+	}
+	else
+	{
+		pSink->Release();
+	}
+}
+
+void CStandardToolbar::UnadviseFolderViewEvents()
+{
+	if (m_pFolderViewCP && m_dwFolderViewCookie)
+		m_pFolderViewCP->Unadvise(m_dwFolderViewCookie);
+	if (m_pFolderViewSink)
+		static_cast<CFolderViewEventSink*>(m_pFolderViewSink.p)->Detach();
+	m_pFolderViewCP.Release();
+	m_pFolderViewSink.Release();
+	m_dwFolderViewCookie = 0;
+	m_pAdvisedView.Release();
+}
+
+void CStandardToolbar::UpdateMoveCopyButtonState()
+{
+	if (!m_hWndToolbar)
+		return;
+
+	SFGAOF sfgao = 0;
+	if (m_pShellBrowser)
+	{
+		CComPtr<IShellView> pView;
+		if (SUCCEEDED(m_pShellBrowser->QueryActiveShellView(&pView)) && pView)
+		{
+			CComQIPtr<IFolderView2> pFV2 = pView;
+			if (pFV2)
+			{
+				CComPtr<IShellItemArray> pSelection;
+				if (SUCCEEDED(pFV2->GetSelection(FALSE, &pSelection)) && pSelection)
+				{
+					// SIATTRIBFLAGS_AND: attribute must hold for every selected item,
+					// matching defview's intersection over the selection
+					pSelection->GetAttributes(SIATTRIBFLAGS_AND,
+						SFGAO_CANMOVE | SFGAO_CANCOPY, &sfgao);
+				}
+			}
+		}
+	}
+
+	SendMessage(m_hWndToolbar, TB_ENABLEBUTTON, TBIDM_MOVETO,
+		MAKELONG((sfgao & SFGAO_CANMOVE) ? TRUE : FALSE, 0));
+	SendMessage(m_hWndToolbar, TB_ENABLEBUTTON, TBIDM_COPYTO,
+		MAKELONG((sfgao & SFGAO_CANCOPY) ? TRUE : FALSE, 0));
 }
 
 void CStandardToolbar::SyncFoldersCheckState()
@@ -1954,265 +1726,6 @@ void CStandardToolbar::SyncFoldersCheckState()
 		&& val.vt == VT_BOOL && val.boolVal;
 	VariantClear(&val);
 	SendMessage(m_hWndToolbar, TB_CHECKBUTTON, TBIDM_ALLFOLDERS, MAKELONG(bNavPane, 0));
-}
-
-void CStandardToolbar::ApplyWin2KButtonGlyphMode(DWORD dwMode)
-{
-	if (!m_hWndToolbar || m_lastTheme != CLASSIC_EXPLORER_2K || m_iWin2KShiftedGlyphBase <= 0)
-		return;
-
-	int nButtons = (int)SendMessage(m_hWndToolbar, TB_BUTTONCOUNT, 0, 0);
-	for (int i = 0; i < nButtons; i++)
-	{
-		TBBUTTON tbb = {};
-		if (!SendMessage(m_hWndToolbar, TB_GETBUTTON, i, (LPARAM)&tbb))
-			continue;
-
-		if ((tbb.fsStyle & BTNS_SEP) || tbb.idCommand == 0)
-			continue;
-
-		int iOriginal = tbb.iBitmap;
-		if (iOriginal >= m_iWin2KShiftedGlyphBase && iOriginal < (m_iWin2KShiftedGlyphBase * 2))
-			iOriginal -= m_iWin2KShiftedGlyphBase;
-
-		if (iOriginal < 0 || iOriginal >= m_iWin2KShiftedGlyphBase)
-			continue;
-
-		int iDesired = iOriginal;
-		if (dwMode == CE_TEXTMODE_SELECTIVE && (tbb.fsStyle & BTNS_SHOWTEXT))
-			iDesired = iOriginal + m_iWin2KShiftedGlyphBase;
-
-		if (iDesired != tbb.iBitmap)
-		{
-			TBBUTTONINFO tbi = { sizeof(tbi) };
-			tbi.dwMask = TBIF_IMAGE;
-			tbi.iImage = iDesired;
-			SendMessage(m_hWndToolbar, TB_SETBUTTONINFO, tbb.idCommand, (LPARAM)&tbi);
-		}
-	}
-}
-
-LRESULT CStandardToolbar::OnToolbarCustomDraw(NMTBCUSTOMDRAW* pnmcd)
-{
-	if (!pnmcd || !m_hWndToolbar || m_lastTheme != CLASSIC_EXPLORER_2K || m_iWin2KShiftedGlyphBase <= 0)
-		return CDRF_DODEFAULT;
-
-	switch (pnmcd->nmcd.dwDrawStage)
-	{
-	case CDDS_PREPAINT:
-		return CDRF_NOTIFYITEMDRAW;
-
-	case CDDS_ITEMPREPAINT:
-	{
-		TBBUTTONINFO tbi = { sizeof(tbi) };
-		tbi.dwMask = TBIF_IMAGE | TBIF_STYLE | TBIF_STATE;
-		if (SendMessage(m_hWndToolbar, TB_GETBUTTONINFO, pnmcd->nmcd.dwItemSpec, (LPARAM)&tbi) < 0)
-			return CDRF_DODEFAULT;
-
-		if ((tbi.fsStyle & BTNS_SHOWTEXT) &&
-			tbi.iImage >= m_iWin2KShiftedGlyphBase &&
-			tbi.iImage < (m_iWin2KShiftedGlyphBase * 2))
-		{
-			return CDRF_NOTIFYPOSTPAINT;
-		}
-		return CDRF_DODEFAULT;
-	}
-
-	case CDDS_ITEMPOSTPAINT:
-	{
-		TBBUTTONINFO tbi = { sizeof(tbi) };
-		tbi.dwMask = TBIF_IMAGE | TBIF_STYLE | TBIF_STATE;
-		if (SendMessage(m_hWndToolbar, TB_GETBUTTONINFO, pnmcd->nmcd.dwItemSpec, (LPARAM)&tbi) < 0)
-			return CDRF_DODEFAULT;
-
-		if (!(tbi.fsStyle & BTNS_SHOWTEXT) ||
-			tbi.iImage < m_iWin2KShiftedGlyphBase ||
-			tbi.iImage >= (m_iWin2KShiftedGlyphBase * 2))
-		{
-			return CDRF_DODEFAULT;
-		}
-
-		int iOriginal = tbi.iImage - m_iWin2KShiftedGlyphBase;
-		HIMAGELIST himl = ((pnmcd->nmcd.uItemState & CDIS_HOT) || (tbi.fsState & TBSTATE_CHECKED)) &&
-			(tbi.fsState & TBSTATE_ENABLED) && m_hilHot
-			? m_hilHot
-			: m_hilDefault;
-		if (!himl)
-			return CDRF_DODEFAULT;
-
-		int cx = 0, cy = 0;
-		if (!ImageList_GetIconSize(himl, &cx, &cy) || cx <= 0 || cy <= 0)
-			return CDRF_DODEFAULT;
-
-		int xEdge = GetSystemMetrics(SM_CXEDGE);
-		int yEdge = GetSystemMetrics(SM_CYEDGE);
-		int yOffset = (WIN2K_COMCTL5_YPAD - (2 * yEdge)) / 2;
-		if (yOffset < 0)
-			yOffset = 0;
-
-		int dxFace = pnmcd->nmcd.rc.right - pnmcd->nmcd.rc.left - (2 * xEdge);
-		int dyFace = pnmcd->nmcd.rc.bottom - pnmcd->nmcd.rc.top - (2 * yEdge);
-		int xCenterOffset = WIN2K_COMCTL5_XPAD / 2;
-		if (tbi.fsState & (TBSTATE_PRESSED | TBSTATE_CHECKED))
-		{
-			xCenterOffset++;
-			yOffset++;
-		}
-
-		if (!(tbi.fsState & TBSTATE_ENABLED))
-		{
-			_DrawWin2KDisabledSelectiveTextGlyph(pnmcd->nmcd.hdc, m_hilDefault, iOriginal,
-				pnmcd->nmcd.rc, xCenterOffset, yOffset, dxFace, dyFace);
-			return CDRF_DODEFAULT;
-		}
-
-		// HACK: This is hacky.  The shifted duplicate image-list cell above fixes
-		// the modern host's selective-text icon origin, but an image-list cell clips
-		// the right edge of full-width Win2K glyphs such as Search.  Win2K comctl32
-		// draws the original glyph at the shifted origin instead, so repair only the
-		// already-shifted icon+text buttons after the toolbar's normal paint.  Icon-only
-		// buttons and Show Text Labels mode never use shifted indices and are untouched.
-		int x = pnmcd->nmcd.rc.left + xEdge + xCenterOffset;
-		int y = pnmcd->nmcd.rc.top + yEdge + yOffset;
-
-		ImageList_Draw(himl, iOriginal, pnmcd->nmcd.hdc, x, y, ILD_TRANSPARENT);
-		return CDRF_DODEFAULT;
-	}
-	}
-
-	return CDRF_DODEFAULT;
-}
-
-void CStandardToolbar::InstallDefViewHook()
-{
-	CEUtil::CESettings settings = CEUtil::GetCESettings();
-	if (settings.theme != CLASSIC_EXPLORER_2K)
-	{
-		if (m_hWndDefView && IsWindow(m_hWndDefView))
-			RemoveWindowSubclass(m_hWndDefView, DefViewSubclassProc, 0);
-		m_hWndDefView = nullptr;
-		return;
-	}
-
-	HWND hWndView = nullptr;
-	if (m_pShellBrowser)
-	{
-		CComPtr<IShellView> pView;
-		if (SUCCEEDED(m_pShellBrowser->QueryActiveShellView(&pView)) && pView)
-			pView->GetWindow(&hWndView);
-	}
-
-	if (hWndView == m_hWndDefView)
-		return;
-
-	if (m_hWndDefView && IsWindow(m_hWndDefView))
-		RemoveWindowSubclass(m_hWndDefView, DefViewSubclassProc, 0);
-	m_hWndDefView = nullptr;
-
-	if (hWndView && IsWindow(hWndView))
-	{
-		m_hWndDefView = hWndView;
-		SetWindowSubclass(m_hWndDefView, DefViewSubclassProc, 0, reinterpret_cast<DWORD_PTR>(this));
-	}
-}
-
-bool CStandardToolbar::DoesListViewHaveFocus()
-{
-	if (!m_pShellBrowser)
-		return false;
-
-	CComPtr<IShellView> pView;
-	HWND hWndView = nullptr;
-	if (FAILED(m_pShellBrowser->QueryActiveShellView(&pView)) || !pView || FAILED(pView->GetWindow(&hWndView)) || !hWndView)
-		return false;
-
-	HWND hwndList = FindDescendantWindow(hWndView, L"SysListView32");
-	HWND hwndFocus = GetFocus();
-	while (hwndFocus)
-	{
-		if (hwndFocus == hwndList)
-			return true;
-		if (hwndFocus == hWndView)
-			break;
-		hwndFocus = GetParent(hwndFocus);
-	}
-
-	return false;
-}
-
-DWORD CStandardToolbar::GetSelectionAttributes(DWORD dwMask)
-{
-	if (!m_pShellBrowser)
-		return 0;
-
-	CComPtr<IShellView> pView;
-	if (FAILED(m_pShellBrowser->QueryActiveShellView(&pView)) || !pView)
-		return 0;
-
-	CComQIPtr<IFolderView> pFolderView = pView;
-	if (!pFolderView)
-		return 0;
-
-	CComPtr<IShellFolder> pShellFolder;
-	if (FAILED(pFolderView->GetFolder(IID_IShellFolder, (void**)&pShellFolder)) || !pShellFolder)
-		return 0;
-
-	CComPtr<IEnumIDList> pEnum;
-	if (FAILED(pFolderView->Items(SVGIO_SELECTION, IID_IEnumIDList, (void**)&pEnum)) || !pEnum)
-		return 0;
-
-	DWORD dwAttr = dwMask;
-	bool fAnySelection = false;
-	PITEMID_CHILD pidlChild = nullptr;
-	ULONG cFetched = 0;
-	while (pEnum->Next(1, &pidlChild, &cFetched) == S_OK && cFetched == 1)
-	{
-		SFGAOF dwThis = dwMask;
-		PCUITEMID_CHILD apidl[1] = { pidlChild };
-		if (SUCCEEDED(pShellFolder->GetAttributesOf(1, apidl, &dwThis)))
-			dwAttr &= (dwThis & dwMask);
-		else
-			dwAttr = 0;
-
-		fAnySelection = true;
-		CoTaskMemFree(pidlChild);
-		pidlChild = nullptr;
-		cFetched = 0;
-	}
-
-	if (pidlChild)
-		CoTaskMemFree(pidlChild);
-
-	return fAnySelection ? dwAttr : 0;
-}
-
-void CStandardToolbar::UpdateDefViewButtonStates()
-{
-	if (!m_hWndToolbar)
-		return;
-
-	CEUtil::CESettings settings = CEUtil::GetCESettings();
-	if (settings.theme != CLASSIC_EXPLORER_2K)
-	{
-		if (m_hWndDefView && IsWindow(m_hWndDefView))
-			RemoveWindowSubclass(m_hWndDefView, DefViewSubclassProc, 0);
-		m_hWndDefView = nullptr;
-		return;
-	}
-
-	InstallDefViewHook();
-
-	BOOL bCanMove = FALSE;
-	BOOL bCanCopy = FALSE;
-	if (DoesListViewHaveFocus())
-	{
-		DWORD dwAttr = GetSelectionAttributes(SFGAO_CANMOVE | SFGAO_CANCOPY);
-		bCanMove = (dwAttr & SFGAO_CANMOVE) ? TRUE : FALSE;
-		bCanCopy = (dwAttr & SFGAO_CANCOPY) ? TRUE : FALSE;
-	}
-
-	SendMessage(m_hWndToolbar, TB_ENABLEBUTTON, TBIDM_MOVETO, MAKELONG(bCanMove, 0));
-	SendMessage(m_hWndToolbar, TB_ENABLEBUTTON, TBIDM_COPYTO, MAKELONG(bCanCopy, 0));
 }
 
 // ================================================================================================
@@ -2248,9 +1761,6 @@ static LRESULT CALLBACK RebarSubclassProc(
 		{
 			switch (pnmh->code)
 			{
-			case NM_CUSTOMDRAW:
-				return pThis->OnToolbarCustomDraw(reinterpret_cast<NMTBCUSTOMDRAW*>(lParam));
-
 			case TBN_DROPDOWN:
 			{
 				NMTOOLBAR* pnmtb = reinterpret_cast<NMTOOLBAR*>(lParam);
@@ -2992,18 +2502,6 @@ void CStandardToolbar::ApplyTextLabelMode(DWORD dwMode)
 	if (!m_hWndToolbar)
 		return;
 
-	if (m_lastTheme == CLASSIC_EXPLORER_2K)
-	{
-		ApplyWin2KToolsStyle(m_hWndToolbar, dwMode);
-		SendMessage(m_hWndToolbar, TB_SETMAXTEXTROWS,
-			dwMode == CE_TEXTMODE_NOTEXT ? 0 : 1, 0);
-		RecalcWin2KButtonWidths(m_hWndToolbar, m_lastTheme, dwMode);
-		ApplyWin2KButtonGlyphMode(dwMode);
-		SendMessage(m_hWndToolbar, TB_AUTOSIZE, 0, 0);
-		InvalidateRect(m_hWndToolbar, nullptr, TRUE);
-		return;
-	}
-
 	switch (dwMode)
 	{
 	case CE_TEXTMODE_SHOWTEXT:
@@ -3040,11 +2538,60 @@ void CStandardToolbar::ApplyTextLabelMode(DWORD dwMode)
 	}
 	}
 
+	// Text mode changed: buttons may need to move between image list #0 and #1
+	RemapListIconIndexes();
+
 	// Force toolbar to recalculate layout
-	RecalcXpButtonWidths(m_hWndToolbar, m_lastTheme);
-	RecalcWin2KButtonWidths(m_hWndToolbar, m_lastTheme, dwMode);
+	RecalcButtonWidths(m_hWndToolbar, m_lastTheme);
 	SendMessage(m_hWndToolbar, TB_AUTOSIZE, 0, 0);
 	InvalidateRect(m_hWndToolbar, nullptr, TRUE);
+}
+
+// Rebuild the padded list-mode image lists (index 1) for the 2K skin and register
+// them with the toolbar. Passing a non-2K theme unregisters/destroys them.
+void CStandardToolbar::RebuildListImageLists(ClassicExplorerTheme theme)
+{
+	if (m_hilListDefault) { ImageList_Destroy(m_hilListDefault); m_hilListDefault = nullptr; }
+	if (m_hilListHot)     { ImageList_Destroy(m_hilListHot);     m_hilListHot = nullptr; }
+
+	if (theme == CLASSIC_EXPLORER_2K)
+	{
+		int pad = GetSystemMetrics(SM_CXEDGE);
+		m_hilListDefault = CEUtil::CreatePaddedImageListCopy(m_hilDefault, pad);
+		m_hilListHot     = CEUtil::CreatePaddedImageListCopy(m_hilHot, pad);
+	}
+
+	SendMessage(m_hWndToolbar, TB_SETIMAGELIST, 1, (LPARAM)m_hilListDefault);
+	SendMessage(m_hWndToolbar, TB_SETHOTIMAGELIST, 1, (LPARAM)m_hilListHot);
+}
+
+// Re-point every button's image at the correct image list (#1 padded vs #0 plain)
+// for the current theme, text mode, and button style.
+void CStandardToolbar::RemapListIconIndexes()
+{
+	if (!m_hWndToolbar)
+		return;
+
+	CEUtil::CESettings settings = CEUtil::GetCESettings();
+	DWORD dwTextMode = (settings.textLabelMode <= 2) ? settings.textLabelMode : CE_TEXTMODE_SELECTIVE;
+
+	int nButtons = (int)SendMessage(m_hWndToolbar, TB_BUTTONCOUNT, 0, 0);
+	for (int i = 0; i < nButtons; i++)
+	{
+		TBBUTTON tbb = {};
+		SendMessage(m_hWndToolbar, TB_GETBUTTON, i, (LPARAM)&tbb);
+		if (tbb.fsStyle & BTNS_SEP)
+			continue;
+
+		int iWant = _MapListGlyph(LOWORD(tbb.iBitmap), tbb.fsStyle, settings.theme, dwTextMode);
+		if (iWant != tbb.iBitmap)
+		{
+			TBBUTTONINFO tbi = { sizeof(tbi) };
+			tbi.dwMask = TBIF_IMAGE;
+			tbi.iImage = iWant;
+			SendMessage(m_hWndToolbar, TB_SETBUTTONINFO, tbb.idCommand, (LPARAM)&tbi);
+		}
+	}
 }
 
 // ================================================================================================
@@ -3069,24 +2616,21 @@ void CStandardToolbar::RebuildImageLists()
 	if (m_hilDefault) { ImageList_Destroy(m_hilDefault); m_hilDefault = nullptr; }
 	if (m_hilHot)     { ImageList_Destroy(m_hilHot);     m_hilHot = nullptr; }
 	if (m_hilDisabled){ ImageList_Destroy(m_hilDisabled); m_hilDisabled = nullptr; }
-	m_iWin2KShiftedGlyphBase = -1;
 
 	// Create new ones
-	m_hilDefault  = _CreateToolbarImageListFromResource(hInst, bmp.idDef, bmp.cx, crMask, settings.theme);
-	m_hilHot      = _CreateToolbarImageListFromResource(hInst, bmp.idHot, bmp.cx, crMask, settings.theme);
+	m_hilDefault  = _CreateImageListFromResource(hInst, bmp.idDef, bmp.cx, crMask);
+	m_hilHot      = _CreateImageListFromResource(hInst, bmp.idHot, bmp.cx, crMask);
 	m_hilDisabled = _CreateDisabledImageList(hInst, bmp.idDef, bmp.cx, crMask, settings.theme);
 
 	// Append system bitmap icons for Properties, Cut, Copy, Paste, Folder Options
 	_AppendSystemBitmapIcons(m_hilDefault, m_hilHot, m_hilDisabled, bmp.cx, settings.theme, fIE55);
 
-	m_iWin2KShiftedGlyphBase = (settings.theme == CLASSIC_EXPLORER_2K)
-		? _PrepareWin2KSelectiveTextImageLists(m_hilDefault, m_hilHot, m_hilDisabled, crMask)
-		: -1;
-
 	SendMessage(m_hWndToolbar, TB_SETIMAGELIST, 0, (LPARAM)m_hilDefault);
 	SendMessage(m_hWndToolbar, TB_SETHOTIMAGELIST, 0, (LPARAM)m_hilHot);
 	if (m_hilDisabled)
 		SendMessage(m_hWndToolbar, TB_SETDISABLEDIMAGELIST, 0, (LPARAM)m_hilDisabled);
+
+	RebuildListImageLists(settings.theme);
 
 	SendMessage(m_hWndToolbar, TB_AUTOSIZE, 0, 0);
 	InvalidateRect(m_hWndToolbar, nullptr, TRUE);
@@ -3171,10 +2715,10 @@ void CStandardToolbar::ReloadSettings()
 				break;
 			}
 		}
-	}
 
-	ApplyWin2KButtonGlyphMode(dwTextMode);
-	UpdateDefViewButtonStates();
+		// History's SHOWTEXT may have changed — re-point its glyph at the right image list
+		RemapListIconIndexes();
+	}
 
 	// Notify the rebar parent to recalculate band sizes
 	HWND hRebar = GetParent(m_hWndToolbar);

@@ -35,7 +35,9 @@ class ATL_NO_VTABLE CBrandBand :
 		bool m_disableRedraws = false;
 
 	public: // COM class setup:
-		DECLARE_WND_CLASS(L"ClassicExplorer.BrandBand")
+		// No CS_HREDRAW/CS_VREDRAW (ATL's default) — they force a full-window
+		// repaint on every band resize (OnPaint covers the client anyway).
+		DECLARE_WND_CLASS_EX(L"ClassicExplorer.BrandBand", CS_DBLCLKS, COLOR_BTNFACE)
 
 		~CBrandBand(void)
 		{

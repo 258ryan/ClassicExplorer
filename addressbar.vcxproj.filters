@@ -40,6 +40,9 @@
     <ClInclude Include="framework.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="AddressBar\AddressBarHostBand.h">
+      <Filter>Source Files\Address Bar</Filter>
+    </ClInclude>
     <ClInclude Include="targetver.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -193,9 +196,6 @@
       <Filter>Source Files\Main</Filter>
     </ClCompile>
     <ClCompile Include="AddressBar\AddressBarHostBand.cpp">
-      <Filter>Source Files\Address Bar</Filter>
-    </ClCompile>
-    <ClCompile Include="AddressBar\AddressBarHostBand.h">
       <Filter>Source Files\Address Bar</Filter>
     </ClCompile>
     <ClCompile Include="BrowserHelperObject\BrowserHelperObject.cpp">

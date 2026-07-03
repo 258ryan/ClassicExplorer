@@ -309,4 +309,50 @@ HRESULT FixExplorerSizesIfNecessary(HWND explorerChild)
 	return S_OK;
 }
 
+HIMAGELIST CreatePaddedImageListCopy(HIMAGELIST himlSrc, int pad)
+{
+	if (!himlSrc)
+		return nullptr;
+
+	int cx = 0, cy = 0;
+	if (!ImageList_GetIconSize(himlSrc, &cx, &cy))
+		return nullptr;
+	int cImages = ImageList_GetImageCount(himlSrc);
+
+	COLORREF crMask = RGB(255, 0, 255);
+	HIMAGELIST himl = ImageList_Create(cx + pad, cy, ILC_COLOR24 | ILC_MASK, cImages, 0);
+	if (!himl)
+		return nullptr;
+
+	HDC hdcScreen = GetDC(nullptr);
+	HDC hdc = CreateCompatibleDC(hdcScreen);
+	HBITMAP hbm = CreateCompatibleBitmap(hdcScreen, cx + pad, cy);
+	ReleaseDC(nullptr, hdcScreen);
+
+	if (hdc && hbm)
+	{
+		HGDIOBJ hOld = SelectObject(hdc, hbm);
+		HBRUSH hbrMask = CreateSolidBrush(crMask);
+		RECT rcCell = { 0, 0, cx + pad, cy };
+
+		for (int i = 0; i < cImages; i++)
+		{
+			FillRect(hdc, &rcCell, hbrMask);
+			ImageList_Draw(himlSrc, i, hdc, pad, 0, ILD_TRANSPARENT);
+
+			// AddMasked requires the bitmap to be unselected
+			SelectObject(hdc, hOld);
+			ImageList_AddMasked(himl, hbm, crMask);
+			SelectObject(hdc, hbm);
+		}
+
+		SelectObject(hdc, hOld);
+		DeleteObject(hbrMask);
+	}
+
+	if (hbm) DeleteObject(hbm);
+	if (hdc) DeleteDC(hdc);
+	return himl;
+}
+
 } // namespace CEUtil

@@ -59,6 +59,12 @@ namespace CEUtil
 	HRESULT GetCurrentFolderPidl(CComPtr<IShellBrowser> pShellBrowser, PIDLIST_ABSOLUTE *pidlOut);
 	HRESULT FixExplorerSizes(HWND explorerChild);
 	HRESULT FixExplorerSizesIfNecessary(HWND explorerChild);
+
+	// Copy an image list into one with cells `pad` px wider and the glyph shifted
+	// right by `pad`. Win2K's comctl32 v5 draws TBSTYLE_LIST toolbar icons
+	// SM_CXEDGE further right than modern comctl32; buttons using the padded copy
+	// render at the authentic v5 position without affecting layout metrics.
+	HIMAGELIST CreatePaddedImageListCopy(HIMAGELIST himlSrc, int pad);
 }
 
 #endif
