@@ -7,11 +7,11 @@ on:
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022  # VS 2022 image ships the v143 ATL headers
     strategy:
       fail-fast: false
       matrix:
-        platform: [x64, Win32]
+        platform: [x64, x86]
     steps:
       - uses: actions/checkout@v4
 
