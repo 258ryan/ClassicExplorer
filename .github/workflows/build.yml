@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [x64, x86]
+        platform: [x64]  # upstream only configures x64 (MIDL + .rgs steps); 64-bit Explorer needs x64
     steps:
       - uses: actions/checkout@v4
 
