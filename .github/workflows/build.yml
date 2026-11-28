@@ -1,0 +1,42 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022  # VS 2022 image ships the v143 ATL headers
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [x64]  # upstream only configures x64 (MIDL + .rgs steps); 64-bit Explorer needs x64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Build Release|${{ matrix.platform }}
+        shell: pwsh
+        run: >
+          msbuild ClassicExplorer.sln -m
+          /p:Configuration=Release
+          /p:Platform=${{ matrix.platform }}
+          "/p:ForceImportAfterCppTargets=$env:GITHUB_WORKSPACE\.github\build\NoRegister.props"
+
+      - name: Collect output
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem -Recurse -Filter ClassicExplorer.dll | Where-Object FullName -match 'Release' | Select-Object -First 1
+          if (-not $dll) { Get-ChildItem -Recurse -Filter *.dll | Select FullName; throw "ClassicExplorer.dll not found" }
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item $dll.FullName out\
+          $pdb = Join-Path $dll.DirectoryName 'ClassicExplorer.pdb'
+          if (Test-Path $pdb) { Copy-Item $pdb out\ }
+          Get-ChildItem out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClassicExplorer-Release-${{ matrix.platform }}
+          path: out/
