@@ -49,4 +49,4 @@ jobs:
           Remove-Item out\*.pdb -ErrorAction SilentlyContinue
           Compress-Archive out\* ClassicExplorer-Watercolor.zip
           $tag = "me-watercolor-" + $env:GITHUB_SHA.Substring(0,7)
-          gh release create $tag ClassicExplorer-Watercolor.zip --target $env:GITHUB_SHA --prerelease --title $tag --notes "Test build: paints the title bar's shading behind the Explorer bars."
+          gh release create $tag ClassicExplorer-Watercolor.zip --target $env:GITHUB_SHA --prerelease --title $tag --notes "Me Watercolor toolbar area."

@@ -15,6 +15,7 @@
  */
 
 #include "stdafx.h"
+#include <math.h>
 #include "framework.h"
 #include "resource.h"
 #include "ClassicExplorer_i.h"
@@ -1162,7 +1163,7 @@ HRESULT CStandardToolbar::CreateToolbarWindow(HWND hWndParent)
 	// Append system bitmap icons for Properties, Cut, Copy, Paste, Folder Options
 	_AppendSystemBitmapIcons(m_hilDefault, m_hilHot, m_hilDisabled, bmp.cx, settings.theme, fIE55);
 
-	SendMessage(m_hWndToolbar, TB_SETIMAGELIST, 0, (LPARAM)m_hilDefault);
+	SendMessage(m_hWndToolbar, TB_SETIMAGELIST, 0, (LPARAM)m_hilHot);
 	SendMessage(m_hWndToolbar, TB_SETHOTIMAGELIST, 0, (LPARAM)m_hilHot);
 	if (m_hilDisabled)
 		SendMessage(m_hWndToolbar, TB_SETDISABLEDIMAGELIST, 0, (LPARAM)m_hilDisabled);
@@ -1734,37 +1735,119 @@ void CStandardToolbar::SyncFoldersCheckState()
 // We subclass the rebar (toolbar's parent) to intercept WM_COMMAND and WM_NOTIFY
 // from our toolbar control, then dispatch to our HandleCommand / dropdown handlers.
 
-// Me Watercolor: the strip behind the bars takes the title bar's own shading.
-// Positions are measured from the right edge of the window's client area, so the
-// shading stays under the title bar's at any width (100% display scaling).
-static void PaintWatercolorStrip(HWND hRebar, HDC hdc)
+// Me Watercolor: the strip behind the bars takes the title bar's own shading and
+// squares, and a white shape with a rounded corner holds the buttons and address.
+// Positions are measured from the right edge of the window's client area, so they
+// stay under the title bar's at any width (100% display scaling).
+static const COLORREF kNavy = RGB(0, 0, 128);
+
+static COLORREF StripColour(int fromRight)
 {
 	static const COLORREF kStep[] = {
 		RGB(107,160,215), RGB(105,158,213), RGB(103,157,211), RGB(100,154,209), RGB(99,151,206),
 		RGB(97,149,204), RGB(95,146,202), RGB(92,144,199), RGB(90,141,197), RGB(88,138,194),
 		RGB(86,136,191), RGB(84,134,190), RGB(82,132,188) };
+	if (fromRight > 123) return RGB(108,162,217);
+	if (fromRight > 110) return kStep[123 - fromRight];
+	return RGB(81,130,186);
+}
+
+static void Fill(HDC hdc, int left, int top, int right, int bottom, COLORREF colour)
+{
+	if (left >= right || top >= bottom) return;
+	RECT r = { left, top, right, bottom };
+	SetDCBrushColor(hdc, colour);
+	FillRect(hdc, &r, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+}
+
+static bool FindAddressBand(HWND hRebar, RECT* out)
+{
+	int count = static_cast<int>(SendMessage(hRebar, RB_GETBANDCOUNT, 0, 0));
+	for (int i = 0; i < count; i++)
+	{
+		REBARBANDINFOW info = { sizeof(info) };
+		info.fMask = RBBIM_CHILD;
+		if (!SendMessageW(hRebar, RB_GETBANDINFOW, i, reinterpret_cast<LPARAM>(&info)) || !info.hwndChild)
+			continue;
+		WCHAR name[64] = {};
+		GetClassNameW(info.hwndChild, name, 64);
+		if (wcscmp(name, L"ClassicExplorer.AddressBar") == 0 && IsWindowVisible(info.hwndChild))
+			return SendMessage(hRebar, RB_GETRECT, i, reinterpret_cast<LPARAM>(out)) != 0;
+	}
+	return false;
+}
+
+static void PaintWatercolorStrip(HWND hRebar, HWND hToolbar, HDC hdc)
+{
+	struct Square { int x, y, light; };
+	static const Square kSquares[] = {
+		{5,2,1}, {10,2,1}, {20,2,1}, {25,2,1}, {0,7,1}, {10,7,1},
+		{15,7,1}, {0,12,1}, {5,12,0}, {10,12,1}, {20,12,1}, {0,17,1},
+		{5,17,1}, {20,17,1}, {5,22,0}, {20,22,0}, {5,27,0}, {10,27,0},
+		{10,32,1}, {10,42,1}, {15,47,0}, {25,47,1} };
+
 	HWND hTop = GetAncestor(hRebar, GA_ROOT);
 	RECT rcTop, rc;
 	GetClientRect(hTop, &rcTop);
 	GetClientRect(hRebar, &rc);
-	POINT right = { rcTop.right, 0 };
-	MapWindowPoints(hTop, hRebar, &right, 1);
+	POINT edge = { rcTop.right, 0 };
+	MapWindowPoints(hTop, hRebar, &edge, 1);
+	COLORREF old = GetDCBrushColor(hdc);
 
-	HBRUSH brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
-	COLORREF old = SetDCBrushColor(hdc, RGB(108,162,217));
-	FillRect(hdc, &rc, brush);
-	int x = right.x - 123;
-	for (COLORREF step : kStep)
+	// the title bar's shading, carried straight down
+	Fill(hdc, rc.left, rc.top, edge.x - 123, rc.bottom, StripColour(124));
+	for (int d = 123; d > 110; d--)
+		Fill(hdc, edge.x - d, rc.top, edge.x - d + 1, rc.bottom, StripColour(d));
+	Fill(hdc, edge.x - 110, rc.top, rc.right, rc.bottom, StripColour(110));
+
+	// its squares, thinning out
+	for (const Square& q : kSquares)
 	{
-		RECT column = { x, rc.top, x + 1, rc.bottom };
-		SetDCBrushColor(hdc, step);
-		FillRect(hdc, &column, brush);
-		x++;
+		int x = edge.x - 126 + q.x;
+		COLORREF under = StripColour(126 - q.x);
+		Fill(hdc, x + 1, q.y + 1, x + 5, q.y + 5,
+			RGB(GetRValue(under) - 10, GetGValue(under) - 10, GetBValue(under) - 10));
+		Fill(hdc, x, q.y, x + 4, q.y + 4, q.light ? RGB(134,173,222) : RGB(108,162,217));
 	}
-	RECT dark = { x, rc.top, rc.right, rc.bottom };
-	SetDCBrushColor(hdc, RGB(81,130,186));
-	if (dark.left < dark.right)
-		FillRect(hdc, &dark, brush);
+
+	// the white shape around the buttons
+	RECT address = {};
+	bool haveAddress = FindAddressBand(hRebar, &address);
+	int stepTop = haveAddress ? address.top - 2 : rc.bottom;
+	if (hToolbar && IsWindowVisible(hToolbar))
+	{
+		RECT tools;
+		GetWindowRect(hToolbar, &tools);
+		MapWindowPoints(nullptr, hRebar, reinterpret_cast<POINT*>(&tools), 2);
+		SIZE size = {};
+		SendMessage(hToolbar, TB_GETMAXSIZE, 0, reinterpret_cast<LPARAM>(&size));
+		const int R = 18;
+		int right = min(tools.left + size.cx, tools.right) + 16;
+		int top = tools.top - 3;
+		int bottom = (haveAddress && address.top > tools.top) ? stepTop : tools.bottom + 3;
+
+		Fill(hdc, rc.left, top, right - R, bottom, RGB(255,255,255));
+		Fill(hdc, right - R, top + R, right, bottom, RGB(255,255,255));
+		for (int y = 0; y < R; y++)
+		{
+			for (int x = 0; x < R; x++)
+			{
+				double dx = x + 0.5, dy = R - y - 0.5;
+				double cover = R - sqrt(dx * dx + dy * dy) + 0.5;
+				if (cover <= 0) continue;
+				if (cover > 1) cover = 1;
+				COLORREF under = StripColour(edge.x - (right - R + x));
+				SetPixelV(hdc, right - R + x, top + y, RGB(
+					GetRValue(under) + static_cast<int>((255 - GetRValue(under)) * cover),
+					GetGValue(under) + static_cast<int>((255 - GetGValue(under)) * cover),
+					GetBValue(under) + static_cast<int>((255 - GetBValue(under)) * cover)));
+			}
+		}
+	}
+
+	// the address row is white all the way across
+	if (haveAddress)
+		Fill(hdc, rc.left, stepTop, rc.right, rc.bottom, RGB(255,255,255));
 	SetDCBrushColor(hdc, old);
 }
 
@@ -1795,6 +1878,20 @@ static LRESULT CALLBACK RebarSubclassProc(
 		{
 			switch (pnmh->code)
 			{
+			case NM_CUSTOMDRAW:
+			{
+				NMTBCUSTOMDRAW* draw = reinterpret_cast<NMTBCUSTOMDRAW*>(lParam);
+				if (draw->nmcd.dwDrawStage == CDDS_PREPAINT)
+					return CDRF_NOTIFYITEMDRAW;
+				if (draw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT &&
+					!(draw->nmcd.uItemState & (CDIS_DISABLED | CDIS_GRAYED)))
+				{
+					draw->clrText = kNavy;
+					return TBCDRF_USECDCOLORS;
+				}
+				return CDRF_DODEFAULT;
+			}
+
 			case TBN_DROPDOWN:
 			{
 				NMTOOLBAR* pnmtb = reinterpret_cast<NMTOOLBAR*>(lParam);
@@ -1855,7 +1952,7 @@ static LRESULT CALLBACK RebarSubclassProc(
 
 	case WM_ERASEBKGND:
 	case WM_PRINTCLIENT:
-		PaintWatercolorStrip(hWnd, reinterpret_cast<HDC>(wParam));
+		PaintWatercolorStrip(hWnd, pThis->GetToolbarHwnd(), reinterpret_cast<HDC>(wParam));
 		return 1;
 
 	case WM_SIZE:
@@ -1919,6 +2016,9 @@ void CStandardToolbar::InstallRebarHook()
 		{
 			SetWindowSubclass(hRebar, RebarSubclassProc, (UINT_PTR)this,
 				reinterpret_cast<DWORD_PTR>(this));
+			SetWindowLongPtr(hRebar, GWL_STYLE, GetWindowLongPtr(hRebar, GWL_STYLE) & ~RBS_BANDBORDERS);
+			SendMessage(hRebar, RB_SETTEXTCOLOR, 0, kNavy);
+			RedrawWindow(hRebar, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 		}
 	}
 }
@@ -2607,7 +2707,7 @@ void CStandardToolbar::RebuildListImageLists(ClassicExplorerTheme theme)
 		m_hilListHot     = CEUtil::CreatePaddedImageListCopy(m_hilHot, pad);
 	}
 
-	SendMessage(m_hWndToolbar, TB_SETIMAGELIST, 1, (LPARAM)m_hilListDefault);
+	SendMessage(m_hWndToolbar, TB_SETIMAGELIST, 1, (LPARAM)m_hilListHot);
 	SendMessage(m_hWndToolbar, TB_SETHOTIMAGELIST, 1, (LPARAM)m_hilListHot);
 }
 
@@ -2671,7 +2771,7 @@ void CStandardToolbar::RebuildImageLists()
 	// Append system bitmap icons for Properties, Cut, Copy, Paste, Folder Options
 	_AppendSystemBitmapIcons(m_hilDefault, m_hilHot, m_hilDisabled, bmp.cx, settings.theme, fIE55);
 
-	SendMessage(m_hWndToolbar, TB_SETIMAGELIST, 0, (LPARAM)m_hilDefault);
+	SendMessage(m_hWndToolbar, TB_SETIMAGELIST, 0, (LPARAM)m_hilHot);
 	SendMessage(m_hWndToolbar, TB_SETHOTIMAGELIST, 0, (LPARAM)m_hilHot);
 	if (m_hilDisabled)
 		SendMessage(m_hWndToolbar, TB_SETDISABLEDIMAGELIST, 0, (LPARAM)m_hilDisabled);
