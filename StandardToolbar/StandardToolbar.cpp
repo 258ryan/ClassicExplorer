@@ -1818,7 +1818,7 @@ static void PaintAddressLabel(HWND hRebar, HDC hdc)
 	SetDCBrushColor(hdc, oldBrush);
 	int oldMode = SetBkMode(hdc, TRANSPARENT);
 	COLORREF oldText = SetTextColor(hdc, kNavy);
-	DrawTextW(hdc, text, -1, &label, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+	DrawTextW(hdc, text, -1, &label, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_HIDEPREFIX);
 	SetTextColor(hdc, oldText);
 	SetBkMode(hdc, oldMode);
 	SelectObject(hdc, oldFont);
