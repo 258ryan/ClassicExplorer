@@ -577,6 +577,9 @@ STDMETHODIMP CStandardToolbar::GetCompositionState(BOOL* pfCompositionEnabled)
 // IDeskBand implementation
 //
 
+// Me Watercolor: breathing room between the menu bar and the buttons.
+static const int kRowGap = 8;
+
 STDMETHODIMP CStandardToolbar::GetBandInfo(DWORD dwBandId, DWORD dwViewMode, DESKBANDINFO* pDbi)
 {
 	if (!pDbi)
@@ -604,6 +607,7 @@ STDMETHODIMP CStandardToolbar::GetBandInfo(DWORD dwBandId, DWORD dwViewMode, DES
 			pDbi->ptMinSize.x = LOWORD(lSize);
 			pDbi->ptMinSize.y = HIWORD(lSize);
 		}
+		pDbi->ptMinSize.y += kRowGap;
 	}
 
 	if (pDbi->dwMask & DBIM_MAXSIZE)
@@ -627,7 +631,7 @@ STDMETHODIMP CStandardToolbar::GetBandInfo(DWORD dwBandId, DWORD dwViewMode, DES
 			RECT rc = {};
 			SendMessage(m_hWndToolbar, TB_GETITEMRECT, 0, (LPARAM)&rc);
 			pDbi->ptActual.x = szIdeal.cx;
-			pDbi->ptActual.y = rc.bottom - rc.top;
+			pDbi->ptActual.y = rc.bottom - rc.top + kRowGap;
 		}
 	}
 
@@ -2059,6 +2063,31 @@ void CStandardToolbar::HandleCommand(int idCmd)
 	}
 }
 
+// The rebar asks its parent where each band's window goes: ours starts lower, which
+// leaves the gap above the buttons.
+static LRESULT CALLBACK RowGapSubclassProc(
+	HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
+	UINT_PTR uIdSubclass, DWORD_PTR dwRefData)
+{
+	if (uMsg == WM_NCDESTROY)
+		RemoveWindowSubclass(hWnd, RowGapSubclassProc, uIdSubclass);
+
+	LRESULT result = DefSubclassProc(hWnd, uMsg, wParam, lParam);
+
+	if (uMsg == WM_NOTIFY && reinterpret_cast<NMHDR*>(lParam)->code == RBN_CHILDSIZE)
+	{
+		NMREBARCHILDSIZE* size = reinterpret_cast<NMREBARCHILDSIZE*>(lParam);
+		REBARBANDINFOW info = { sizeof(info) };
+		info.fMask = RBBIM_CHILD;
+		if (SendMessageW(size->hdr.hwndFrom, RB_GETBANDINFOW, size->uBand, reinterpret_cast<LPARAM>(&info)) &&
+			info.hwndChild == reinterpret_cast<HWND>(dwRefData))
+		{
+			size->rcChild.top += kRowGap;
+		}
+	}
+	return result;
+}
+
 // Install the rebar subclass (called from CreateToolbarWindow after toolbar is created)
 void CStandardToolbar::InstallRebarHook()
 {
@@ -2069,6 +2098,8 @@ void CStandardToolbar::InstallRebarHook()
 		{
 			SetWindowSubclass(hRebar, RebarSubclassProc, (UINT_PTR)this,
 				reinterpret_cast<DWORD_PTR>(this));
+			SetWindowSubclass(GetParent(hRebar), RowGapSubclassProc, (UINT_PTR)this,
+				reinterpret_cast<DWORD_PTR>(m_hWndToolbar));
 			SetWindowLongPtr(hRebar, GWL_STYLE, GetWindowLongPtr(hRebar, GWL_STYLE) & ~RBS_BANDBORDERS);
 			RedrawWindow(hRebar, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 		}
