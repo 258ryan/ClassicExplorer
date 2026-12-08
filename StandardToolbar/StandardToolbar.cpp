@@ -1760,7 +1760,8 @@ static void Fill(HDC hdc, int left, int top, int right, int bottom, COLORREF col
 	FillRect(hdc, &r, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 }
 
-static bool FindAddressBand(HWND hRebar, RECT* out)
+// The address band's child in the rebar is the ComboBoxEx itself.
+static int FindAddressBand(HWND hRebar, RECT* out, HWND* child)
 {
 	int count = static_cast<int>(SendMessage(hRebar, RB_GETBANDCOUNT, 0, 0));
 	for (int i = 0; i < count; i++)
@@ -1771,10 +1772,52 @@ static bool FindAddressBand(HWND hRebar, RECT* out)
 			continue;
 		WCHAR name[64] = {};
 		GetClassNameW(info.hwndChild, name, 64);
-		if (wcscmp(name, L"ClassicExplorer.AddressBar") == 0 && IsWindowVisible(info.hwndChild))
-			return SendMessage(hRebar, RB_GETRECT, i, reinterpret_cast<LPARAM>(out)) != 0;
+		if (_wcsicmp(name, WC_COMBOBOXEXW) == 0 && IsWindowVisible(info.hwndChild) &&
+			SendMessage(hRebar, RB_GETRECT, i, reinterpret_cast<LPARAM>(out)))
+		{
+			if (child) *child = info.hwndChild;
+			return i;
+		}
 	}
-	return false;
+	return -1;
+}
+
+// The themed rebar ignores the band text colour, so the label is drawn again on top.
+static void PaintAddressLabel(HWND hRebar, HDC hdc)
+{
+	RECT band;
+	HWND combo = nullptr;
+	int index = FindAddressBand(hRebar, &band, &combo);
+	if (index < 0) return;
+
+	WCHAR text[64] = {};
+	REBARBANDINFOW info = { sizeof(info) };
+	info.fMask = RBBIM_TEXT;
+	info.lpText = text;
+	info.cch = 64;
+	if (!SendMessageW(hRebar, RB_GETBANDINFOW, index, reinterpret_cast<LPARAM>(&info)) || !text[0])
+		return;
+
+	RECT box;
+	GetWindowRect(combo, &box);
+	MapWindowPoints(nullptr, hRebar, reinterpret_cast<POINT*>(&box), 2);
+
+	HFONT font = reinterpret_cast<HFONT>(SendMessage(hRebar, WM_GETFONT, 0, 0));
+	if (!font) font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+	HGDIOBJ oldFont = SelectObject(hdc, font);
+	SIZE size = {};
+	GetTextExtentPoint32W(hdc, text, lstrlenW(text), &size);
+
+	RECT label = { max(band.left, box.left - size.cx - 8), box.top, box.left - 1, box.bottom };
+	COLORREF oldBrush = GetDCBrushColor(hdc);
+	Fill(hdc, label.left, label.top, label.right, label.bottom, RGB(255,255,255));
+	SetDCBrushColor(hdc, oldBrush);
+	int oldMode = SetBkMode(hdc, TRANSPARENT);
+	COLORREF oldText = SetTextColor(hdc, kNavy);
+	DrawTextW(hdc, text, -1, &label, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+	SetTextColor(hdc, oldText);
+	SetBkMode(hdc, oldMode);
+	SelectObject(hdc, oldFont);
 }
 
 static void PaintWatercolorStrip(HWND hRebar, HWND hToolbar, HDC hdc)
@@ -1812,7 +1855,7 @@ static void PaintWatercolorStrip(HWND hRebar, HWND hToolbar, HDC hdc)
 
 	// the white shape around the buttons
 	RECT address = {};
-	bool haveAddress = FindAddressBand(hRebar, &address);
+	bool haveAddress = FindAddressBand(hRebar, &address, nullptr) >= 0;
 	int stepTop = haveAddress ? address.top - 2 : rc.bottom;
 	if (hToolbar && IsWindowVisible(hToolbar))
 	{
@@ -1950,6 +1993,16 @@ static LRESULT CALLBACK RebarSubclassProc(
 		break;
 	}
 
+	case WM_PAINT:
+	{
+		LRESULT result = DefSubclassProc(hWnd, uMsg, wParam, lParam);
+		HDC hdc = wParam ? reinterpret_cast<HDC>(wParam) : GetDC(hWnd);
+		PaintAddressLabel(hWnd, hdc);
+		if (!wParam)
+			ReleaseDC(hWnd, hdc);
+		return result;
+	}
+
 	case WM_ERASEBKGND:
 	case WM_PRINTCLIENT:
 		PaintWatercolorStrip(hWnd, pThis->GetToolbarHwnd(), reinterpret_cast<HDC>(wParam));
@@ -2017,7 +2070,6 @@ void CStandardToolbar::InstallRebarHook()
 			SetWindowSubclass(hRebar, RebarSubclassProc, (UINT_PTR)this,
 				reinterpret_cast<DWORD_PTR>(this));
 			SetWindowLongPtr(hRebar, GWL_STYLE, GetWindowLongPtr(hRebar, GWL_STYLE) & ~RBS_BANDBORDERS);
-			SendMessage(hRebar, RB_SETTEXTCOLOR, 0, kNavy);
 			RedrawWindow(hRebar, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 		}
 	}
