@@ -5,6 +5,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-2022  # VS 2022 image ships the v143 ATL headers
@@ -36,7 +39,14 @@ jobs:
           if (Test-Path $pdb) { Copy-Item $pdb out\ }
           Get-ChildItem out
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ClassicExplorer-Release-${{ matrix.platform }}
-          path: out/
+      - name: Publish as a prerelease
+        if: github.ref == 'refs/heads/me-watercolor'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Copy-Item me\try.cmd, me\restore.cmd out\
+          Remove-Item out\*.pdb -ErrorAction SilentlyContinue
+          Compress-Archive out\* ClassicExplorer-Watercolor.zip
+          $tag = "me-watercolor-" + $env:GITHUB_SHA.Substring(0,7)
+          gh release create $tag ClassicExplorer-Watercolor.zip --target $env:GITHUB_SHA --prerelease --title $tag --notes "Test build: paints the title bar's shading behind the Explorer bars."

@@ -1734,6 +1734,40 @@ void CStandardToolbar::SyncFoldersCheckState()
 // We subclass the rebar (toolbar's parent) to intercept WM_COMMAND and WM_NOTIFY
 // from our toolbar control, then dispatch to our HandleCommand / dropdown handlers.
 
+// Me Watercolor: the strip behind the bars takes the title bar's own shading.
+// Positions are measured from the right edge of the window's client area, so the
+// shading stays under the title bar's at any width (100% display scaling).
+static void PaintWatercolorStrip(HWND hRebar, HDC hdc)
+{
+	static const COLORREF kStep[] = {
+		RGB(107,160,215), RGB(105,158,213), RGB(103,157,211), RGB(100,154,209), RGB(99,151,206),
+		RGB(97,149,204), RGB(95,146,202), RGB(92,144,199), RGB(90,141,197), RGB(88,138,194),
+		RGB(86,136,191), RGB(84,134,190), RGB(82,132,188) };
+	HWND hTop = GetAncestor(hRebar, GA_ROOT);
+	RECT rcTop, rc;
+	GetClientRect(hTop, &rcTop);
+	GetClientRect(hRebar, &rc);
+	POINT right = { rcTop.right, 0 };
+	MapWindowPoints(hTop, hRebar, &right, 1);
+
+	HBRUSH brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
+	COLORREF old = SetDCBrushColor(hdc, RGB(108,162,217));
+	FillRect(hdc, &rc, brush);
+	int x = right.x - 123;
+	for (COLORREF step : kStep)
+	{
+		RECT column = { x, rc.top, x + 1, rc.bottom };
+		SetDCBrushColor(hdc, step);
+		FillRect(hdc, &column, brush);
+		x++;
+	}
+	RECT dark = { x, rc.top, rc.right, rc.bottom };
+	SetDCBrushColor(hdc, RGB(81,130,186));
+	if (dark.left < dark.right)
+		FillRect(hdc, &dark, brush);
+	SetDCBrushColor(hdc, old);
+}
+
 static LRESULT CALLBACK RebarSubclassProc(
 	HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
 	UINT_PTR uIdSubclass, DWORD_PTR dwRefData)
@@ -1817,6 +1851,18 @@ static LRESULT CALLBACK RebarSubclassProc(
 			}
 		}
 		break;
+	}
+
+	case WM_ERASEBKGND:
+	case WM_PRINTCLIENT:
+		PaintWatercolorStrip(hWnd, reinterpret_cast<HDC>(wParam));
+		return 1;
+
+	case WM_SIZE:
+	{
+		LRESULT result = DefSubclassProc(hWnd, uMsg, wParam, lParam);
+		RedrawWindow(hWnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+		return result;
 	}
 
 	case WM_NCDESTROY:
