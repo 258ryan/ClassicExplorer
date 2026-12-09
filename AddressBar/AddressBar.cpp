@@ -791,7 +791,7 @@ LRESULT CALLBACK CAddressBar::ComboboxSubclassProc(HWND hWnd, UINT uMsg, WPARAM 
 			case CDDS_PREPAINT:
 				return CDRF_NOTIFYITEMDRAW;
 			case CDDS_ITEMPREPAINT:
-				pCD->clrText = RGB(0, 0, 128);
+				pCD->clrText = GetSysColor(COLOR_BTNTEXT);
 				return TBCDRF_USECDCOLORS;
 			}
 		}

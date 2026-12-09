@@ -578,7 +578,9 @@ STDMETHODIMP CStandardToolbar::GetCompositionState(BOOL* pfCompositionEnabled)
 //
 
 // Me Watercolor: breathing room between the menu bar and the buttons.
-static const int kRowGap = 8;
+// The blue Watercolor toolbar strip is off: the toolbar area keeps the theme's normal look.
+static const bool kWatercolorStrip = false;
+static const int kRowGap = 0;
 
 STDMETHODIMP CStandardToolbar::GetBandInfo(DWORD dwBandId, DWORD dwViewMode, DESKBANDINFO* pDbi)
 {
@@ -1928,6 +1930,8 @@ static LRESULT CALLBACK RebarSubclassProc(
 			case NM_CUSTOMDRAW:
 			{
 				NMTBCUSTOMDRAW* draw = reinterpret_cast<NMTBCUSTOMDRAW*>(lParam);
+				if (!kWatercolorStrip)
+					return CDRF_DODEFAULT;
 				if (draw->nmcd.dwDrawStage == CDDS_PREPAINT)
 					return CDRF_NOTIFYITEMDRAW;
 				if (draw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT &&
@@ -2000,6 +2004,8 @@ static LRESULT CALLBACK RebarSubclassProc(
 	case WM_PAINT:
 	{
 		LRESULT result = DefSubclassProc(hWnd, uMsg, wParam, lParam);
+		if (!kWatercolorStrip)
+			return result;
 		HDC hdc = wParam ? reinterpret_cast<HDC>(wParam) : GetDC(hWnd);
 		PaintAddressLabel(hWnd, hdc);
 		if (!wParam)
@@ -2009,13 +2015,16 @@ static LRESULT CALLBACK RebarSubclassProc(
 
 	case WM_ERASEBKGND:
 	case WM_PRINTCLIENT:
+		if (!kWatercolorStrip)
+			break;
 		PaintWatercolorStrip(hWnd, pThis->GetToolbarHwnd(), reinterpret_cast<HDC>(wParam));
 		return 1;
 
 	case WM_SIZE:
 	{
 		LRESULT result = DefSubclassProc(hWnd, uMsg, wParam, lParam);
-		RedrawWindow(hWnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+		if (kWatercolorStrip)
+			RedrawWindow(hWnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 		return result;
 	}
 
@@ -2098,10 +2107,13 @@ void CStandardToolbar::InstallRebarHook()
 		{
 			SetWindowSubclass(hRebar, RebarSubclassProc, (UINT_PTR)this,
 				reinterpret_cast<DWORD_PTR>(this));
-			SetWindowSubclass(GetParent(hRebar), RowGapSubclassProc, (UINT_PTR)this,
-				reinterpret_cast<DWORD_PTR>(m_hWndToolbar));
-			SetWindowLongPtr(hRebar, GWL_STYLE, GetWindowLongPtr(hRebar, GWL_STYLE) & ~RBS_BANDBORDERS);
-			RedrawWindow(hRebar, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+			if (kWatercolorStrip)
+			{
+				SetWindowSubclass(GetParent(hRebar), RowGapSubclassProc, (UINT_PTR)this,
+					reinterpret_cast<DWORD_PTR>(m_hWndToolbar));
+				SetWindowLongPtr(hRebar, GWL_STYLE, GetWindowLongPtr(hRebar, GWL_STYLE) & ~RBS_BANDBORDERS);
+				RedrawWindow(hRebar, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+			}
 		}
 	}
 }
