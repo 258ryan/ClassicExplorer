@@ -577,11 +577,6 @@ STDMETHODIMP CStandardToolbar::GetCompositionState(BOOL* pfCompositionEnabled)
 // IDeskBand implementation
 //
 
-// Me Watercolor: breathing room between the menu bar and the buttons.
-// The blue Watercolor toolbar strip is off: the toolbar area keeps the theme's normal look.
-static const bool kWatercolorStrip = false;
-static const int kRowGap = 0;
-
 STDMETHODIMP CStandardToolbar::GetBandInfo(DWORD dwBandId, DWORD dwViewMode, DESKBANDINFO* pDbi)
 {
 	if (!pDbi)
@@ -609,7 +604,6 @@ STDMETHODIMP CStandardToolbar::GetBandInfo(DWORD dwBandId, DWORD dwViewMode, DES
 			pDbi->ptMinSize.x = LOWORD(lSize);
 			pDbi->ptMinSize.y = HIWORD(lSize);
 		}
-		pDbi->ptMinSize.y += kRowGap;
 	}
 
 	if (pDbi->dwMask & DBIM_MAXSIZE)
@@ -633,7 +627,7 @@ STDMETHODIMP CStandardToolbar::GetBandInfo(DWORD dwBandId, DWORD dwViewMode, DES
 			RECT rc = {};
 			SendMessage(m_hWndToolbar, TB_GETITEMRECT, 0, (LPARAM)&rc);
 			pDbi->ptActual.x = szIdeal.cx;
-			pDbi->ptActual.y = rc.bottom - rc.top + kRowGap;
+			pDbi->ptActual.y = rc.bottom - rc.top;
 		}
 	}
 
@@ -1741,165 +1735,6 @@ void CStandardToolbar::SyncFoldersCheckState()
 // We subclass the rebar (toolbar's parent) to intercept WM_COMMAND and WM_NOTIFY
 // from our toolbar control, then dispatch to our HandleCommand / dropdown handlers.
 
-// Me Watercolor: the strip behind the bars takes the title bar's own shading and
-// squares, and a white shape with a rounded corner holds the buttons and address.
-// Positions are measured from the right edge of the window's client area, so they
-// stay under the title bar's at any width (100% display scaling).
-static const COLORREF kNavy = RGB(0, 0, 128);
-
-static COLORREF StripColour(int fromRight)
-{
-	static const COLORREF kStep[] = {
-		RGB(107,160,215), RGB(105,158,213), RGB(103,157,211), RGB(100,154,209), RGB(99,151,206),
-		RGB(97,149,204), RGB(95,146,202), RGB(92,144,199), RGB(90,141,197), RGB(88,138,194),
-		RGB(86,136,191), RGB(84,134,190), RGB(82,132,188) };
-	if (fromRight > 123) return RGB(108,162,217);
-	if (fromRight > 110) return kStep[123 - fromRight];
-	return RGB(81,130,186);
-}
-
-static void Fill(HDC hdc, int left, int top, int right, int bottom, COLORREF colour)
-{
-	if (left >= right || top >= bottom) return;
-	RECT r = { left, top, right, bottom };
-	SetDCBrushColor(hdc, colour);
-	FillRect(hdc, &r, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-}
-
-// The address band's child in the rebar is the ComboBoxEx itself.
-static int FindAddressBand(HWND hRebar, RECT* out, HWND* child)
-{
-	int count = static_cast<int>(SendMessage(hRebar, RB_GETBANDCOUNT, 0, 0));
-	for (int i = 0; i < count; i++)
-	{
-		REBARBANDINFOW info = { sizeof(info) };
-		info.fMask = RBBIM_CHILD;
-		if (!SendMessageW(hRebar, RB_GETBANDINFOW, i, reinterpret_cast<LPARAM>(&info)) || !info.hwndChild)
-			continue;
-		WCHAR name[64] = {};
-		GetClassNameW(info.hwndChild, name, 64);
-		if (_wcsicmp(name, WC_COMBOBOXEXW) == 0 && IsWindowVisible(info.hwndChild) &&
-			SendMessage(hRebar, RB_GETRECT, i, reinterpret_cast<LPARAM>(out)))
-		{
-			if (child) *child = info.hwndChild;
-			return i;
-		}
-	}
-	return -1;
-}
-
-// The themed rebar ignores the band text colour, so the label is drawn again on top.
-static void PaintAddressLabel(HWND hRebar, HDC hdc)
-{
-	RECT band;
-	HWND combo = nullptr;
-	int index = FindAddressBand(hRebar, &band, &combo);
-	if (index < 0) return;
-
-	WCHAR text[64] = {};
-	REBARBANDINFOW info = { sizeof(info) };
-	info.fMask = RBBIM_TEXT;
-	info.lpText = text;
-	info.cch = 64;
-	if (!SendMessageW(hRebar, RB_GETBANDINFOW, index, reinterpret_cast<LPARAM>(&info)) || !text[0])
-		return;
-
-	RECT box;
-	GetWindowRect(combo, &box);
-	MapWindowPoints(nullptr, hRebar, reinterpret_cast<POINT*>(&box), 2);
-
-	HFONT font = reinterpret_cast<HFONT>(SendMessage(hRebar, WM_GETFONT, 0, 0));
-	if (!font) font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
-	HGDIOBJ oldFont = SelectObject(hdc, font);
-	SIZE size = {};
-	GetTextExtentPoint32W(hdc, text, lstrlenW(text), &size);
-
-	RECT label = { max(band.left, box.left - size.cx - 8), box.top, box.left - 1, box.bottom };
-	COLORREF oldBrush = GetDCBrushColor(hdc);
-	Fill(hdc, label.left, label.top, label.right, label.bottom, RGB(255,255,255));
-	SetDCBrushColor(hdc, oldBrush);
-	int oldMode = SetBkMode(hdc, TRANSPARENT);
-	COLORREF oldText = SetTextColor(hdc, kNavy);
-	DrawTextW(hdc, text, -1, &label, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_HIDEPREFIX);
-	SetTextColor(hdc, oldText);
-	SetBkMode(hdc, oldMode);
-	SelectObject(hdc, oldFont);
-}
-
-static void PaintWatercolorStrip(HWND hRebar, HWND hToolbar, HDC hdc)
-{
-	struct Square { int x, y, light; };
-	static const Square kSquares[] = {
-		{5,2,1}, {10,2,1}, {20,2,1}, {25,2,1}, {0,7,1}, {10,7,1},
-		{15,7,1}, {0,12,1}, {5,12,0}, {10,12,1}, {20,12,1}, {0,17,1},
-		{5,17,1}, {20,17,1}, {5,22,0}, {20,22,0}, {5,27,0}, {10,27,0},
-		{10,32,1}, {10,42,1}, {15,47,0}, {25,47,1} };
-
-	HWND hTop = GetAncestor(hRebar, GA_ROOT);
-	RECT rcTop, rc;
-	GetClientRect(hTop, &rcTop);
-	GetClientRect(hRebar, &rc);
-	POINT edge = { rcTop.right, 0 };
-	MapWindowPoints(hTop, hRebar, &edge, 1);
-	COLORREF old = GetDCBrushColor(hdc);
-
-	// the title bar's shading, carried straight down
-	Fill(hdc, rc.left, rc.top, edge.x - 123, rc.bottom, StripColour(124));
-	for (int d = 123; d > 110; d--)
-		Fill(hdc, edge.x - d, rc.top, edge.x - d + 1, rc.bottom, StripColour(d));
-	Fill(hdc, edge.x - 110, rc.top, rc.right, rc.bottom, StripColour(110));
-
-	// its squares, thinning out
-	for (const Square& q : kSquares)
-	{
-		int x = edge.x - 126 + q.x;
-		COLORREF under = StripColour(126 - q.x);
-		Fill(hdc, x + 1, q.y + 1, x + 5, q.y + 5,
-			RGB(GetRValue(under) - 10, GetGValue(under) - 10, GetBValue(under) - 10));
-		Fill(hdc, x, q.y, x + 4, q.y + 4, q.light ? RGB(134,173,222) : RGB(108,162,217));
-	}
-
-	// the white shape around the buttons
-	RECT address = {};
-	bool haveAddress = FindAddressBand(hRebar, &address, nullptr) >= 0;
-	int stepTop = haveAddress ? address.top - 2 : rc.bottom;
-	if (hToolbar && IsWindowVisible(hToolbar))
-	{
-		RECT tools;
-		GetWindowRect(hToolbar, &tools);
-		MapWindowPoints(nullptr, hRebar, reinterpret_cast<POINT*>(&tools), 2);
-		SIZE size = {};
-		SendMessage(hToolbar, TB_GETMAXSIZE, 0, reinterpret_cast<LPARAM>(&size));
-		const int R = 18;
-		int right = min(tools.left + size.cx, tools.right) + 16;
-		int top = tools.top - 3;
-		int bottom = (haveAddress && address.top > tools.top) ? stepTop : tools.bottom + 3;
-
-		Fill(hdc, rc.left, top, right - R, bottom, RGB(255,255,255));
-		Fill(hdc, right - R, top + R, right, bottom, RGB(255,255,255));
-		for (int y = 0; y < R; y++)
-		{
-			for (int x = 0; x < R; x++)
-			{
-				double dx = x + 0.5, dy = R - y - 0.5;
-				double cover = R - sqrt(dx * dx + dy * dy) + 0.5;
-				if (cover <= 0) continue;
-				if (cover > 1) cover = 1;
-				COLORREF under = StripColour(edge.x - (right - R + x));
-				SetPixelV(hdc, right - R + x, top + y, RGB(
-					GetRValue(under) + static_cast<int>((255 - GetRValue(under)) * cover),
-					GetGValue(under) + static_cast<int>((255 - GetGValue(under)) * cover),
-					GetBValue(under) + static_cast<int>((255 - GetBValue(under)) * cover)));
-			}
-		}
-	}
-
-	// the address row is white all the way across
-	if (haveAddress)
-		Fill(hdc, rc.left, stepTop, rc.right, rc.bottom, RGB(255,255,255));
-	SetDCBrushColor(hdc, old);
-}
-
 static LRESULT CALLBACK RebarSubclassProc(
 	HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
 	UINT_PTR uIdSubclass, DWORD_PTR dwRefData)
@@ -1927,22 +1762,6 @@ static LRESULT CALLBACK RebarSubclassProc(
 		{
 			switch (pnmh->code)
 			{
-			case NM_CUSTOMDRAW:
-			{
-				NMTBCUSTOMDRAW* draw = reinterpret_cast<NMTBCUSTOMDRAW*>(lParam);
-				if (!kWatercolorStrip)
-					return CDRF_DODEFAULT;
-				if (draw->nmcd.dwDrawStage == CDDS_PREPAINT)
-					return CDRF_NOTIFYITEMDRAW;
-				if (draw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT &&
-					!(draw->nmcd.uItemState & (CDIS_DISABLED | CDIS_GRAYED)))
-				{
-					draw->clrText = kNavy;
-					return TBCDRF_USECDCOLORS;
-				}
-				return CDRF_DODEFAULT;
-			}
-
 			case TBN_DROPDOWN:
 			{
 				NMTOOLBAR* pnmtb = reinterpret_cast<NMTOOLBAR*>(lParam);
@@ -2001,33 +1820,6 @@ static LRESULT CALLBACK RebarSubclassProc(
 		break;
 	}
 
-	case WM_PAINT:
-	{
-		LRESULT result = DefSubclassProc(hWnd, uMsg, wParam, lParam);
-		if (!kWatercolorStrip)
-			return result;
-		HDC hdc = wParam ? reinterpret_cast<HDC>(wParam) : GetDC(hWnd);
-		PaintAddressLabel(hWnd, hdc);
-		if (!wParam)
-			ReleaseDC(hWnd, hdc);
-		return result;
-	}
-
-	case WM_ERASEBKGND:
-	case WM_PRINTCLIENT:
-		if (!kWatercolorStrip)
-			break;
-		PaintWatercolorStrip(hWnd, pThis->GetToolbarHwnd(), reinterpret_cast<HDC>(wParam));
-		return 1;
-
-	case WM_SIZE:
-	{
-		LRESULT result = DefSubclassProc(hWnd, uMsg, wParam, lParam);
-		if (kWatercolorStrip)
-			RedrawWindow(hWnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
-		return result;
-	}
-
 	case WM_NCDESTROY:
 		RemoveWindowSubclass(hWnd, RebarSubclassProc, uIdSubclass);
 		break;
@@ -2072,31 +1864,6 @@ void CStandardToolbar::HandleCommand(int idCmd)
 	}
 }
 
-// The rebar asks its parent where each band's window goes: ours starts lower, which
-// leaves the gap above the buttons.
-static LRESULT CALLBACK RowGapSubclassProc(
-	HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
-	UINT_PTR uIdSubclass, DWORD_PTR dwRefData)
-{
-	if (uMsg == WM_NCDESTROY)
-		RemoveWindowSubclass(hWnd, RowGapSubclassProc, uIdSubclass);
-
-	LRESULT result = DefSubclassProc(hWnd, uMsg, wParam, lParam);
-
-	if (uMsg == WM_NOTIFY && reinterpret_cast<NMHDR*>(lParam)->code == RBN_CHILDSIZE)
-	{
-		NMREBARCHILDSIZE* size = reinterpret_cast<NMREBARCHILDSIZE*>(lParam);
-		REBARBANDINFOW info = { sizeof(info) };
-		info.fMask = RBBIM_CHILD;
-		if (SendMessageW(size->hdr.hwndFrom, RB_GETBANDINFOW, size->uBand, reinterpret_cast<LPARAM>(&info)) &&
-			info.hwndChild == reinterpret_cast<HWND>(dwRefData))
-		{
-			size->rcChild.top += kRowGap;
-		}
-	}
-	return result;
-}
-
 // Install the rebar subclass (called from CreateToolbarWindow after toolbar is created)
 void CStandardToolbar::InstallRebarHook()
 {
@@ -2107,13 +1874,6 @@ void CStandardToolbar::InstallRebarHook()
 		{
 			SetWindowSubclass(hRebar, RebarSubclassProc, (UINT_PTR)this,
 				reinterpret_cast<DWORD_PTR>(this));
-			if (kWatercolorStrip)
-			{
-				SetWindowSubclass(GetParent(hRebar), RowGapSubclassProc, (UINT_PTR)this,
-					reinterpret_cast<DWORD_PTR>(m_hWndToolbar));
-				SetWindowLongPtr(hRebar, GWL_STYLE, GetWindowLongPtr(hRebar, GWL_STYLE) & ~RBS_BANDBORDERS);
-				RedrawWindow(hRebar, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
-			}
 		}
 	}
 }
